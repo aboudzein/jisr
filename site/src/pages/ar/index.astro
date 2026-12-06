@@ -33,6 +33,15 @@ const liveCrates = [
     docsPath: 'crates/jisr-sqlite/docs/ADR-003-sqlite-backend.md',
     sectionAnchor: '#component-5',
   },
+  {
+    crateName: 'jisr-github',
+    status: 'مباشر',
+    description:
+      'موصل GitHub للاستقبال فقط: تحقق HMAC-SHA256 في زمن ثابت لتوقيعات X-Hub-Signature-256 مع سحب REST v3 يدعم ETag وIf-Modified-Since وحدود المعدل.',
+    repoPath: 'crates/jisr-github',
+    docsPath: 'crates/jisr-github/docs/ADR-004-github-connector.md',
+    sectionAnchor: '#component-2',
+  },
 ];
 
 const plannedCrates = [

@@ -33,6 +33,15 @@ const liveCrates = [
     docsPath: 'crates/jisr-sqlite/docs/ADR-003-sqlite-backend.md',
     sectionAnchor: '#component-5-persistence-secret-ports',
   },
+  {
+    crateName: 'jisr-github',
+    status: 'live',
+    description:
+      'Inbound-only GitHub connector: constant-time X-Hub-Signature-256 webhook verification + ETag, If-Modified-Since, since, and rate-limit-aware REST v3 cursor polling.',
+    repoPath: 'crates/jisr-github',
+    docsPath: 'crates/jisr-github/docs/ADR-004-github-connector.md',
+    sectionAnchor: '#component-2-transport-cursor',
+  },
 ];
 
 const plannedCrates = [

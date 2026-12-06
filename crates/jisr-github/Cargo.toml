@@ -1,0 +1,31 @@
+[package]
+name = "jisr-github"
+description = "Inbound GitHub connector for Jisr: constant-time HMAC-SHA256 webhook verification and ETag/rate-limit aware REST API v3 cursor polling."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+hex = "0.4"
+hmac = "0.12"
+httpdate = "1"
+jisr-core = { path = "../jisr-core" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "http2", "charset"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+subtle = "2"
+thiserror.workspace = true
+
+[dev-dependencies]
+jisr-runtime = { path = "../jisr-runtime" }
+jisr-sqlite = { path = "../jisr-sqlite" }
+tokio.workspace = true
+wiremock = "0.6"
+
+[lints]
+workspace = true

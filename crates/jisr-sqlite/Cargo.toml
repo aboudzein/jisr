@@ -1,0 +1,22 @@
+[package]
+name = "jisr-sqlite"
+description = "Bundled SQLite persistence adapter for Jisr implementing multi-tenant StateStore and EventSink with WAL mode and versioned migrations."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+jisr-core = { path = "../jisr-core" }
+rusqlite.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+jisr-runtime = { path = "../jisr-runtime" }
+tokio.workspace = true
+
+[lints]
+workspace = true

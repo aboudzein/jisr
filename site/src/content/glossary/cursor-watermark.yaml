@@ -1,0 +1,32 @@
+en:
+  title: "Cursor / Watermark"
+  short_intuition: "An opaque bookmark recording exactly how far upstream history has been durably delivered downstream."
+  real_life_example: "After persisting Slack posts up to `ts = 1733479200.000100`, `SqliteStore` writes `Cursor { token: \"1733479200.000100\" }` to `jisr_cursors` so the next pull resumes right after that message."
+  full_explanation: |
+    A **Cursor** (often called a high-watermark) is a provider-assigned token marking the exact position in an upstream feed that has already been pulled, validated, and persisted downstream.
+
+    In `jisr-core`, `Cursor` holds two fields: an opaque `token: String` (such as a Gmail `historyId`, a Slack thread `ts`, or a Postgres WAL LSN) and `updated_at_utc: Timestamp`. Treating the token as opaque keeps `jisr-runtime` completely independent of provider-specific formats.
+
+    Critically, `JisrRuntime` treats the stored cursor as a **commit point**, never a read pointer: `StateStore::put_cursor` runs strictly *after* `EventSink::emit_batch` and `StateStore::mark_seen` succeed.
+
+ar:
+  title: "المؤشر / علامة التقدّم (Cursor / Watermark)"
+  short_intuition: "علامة مرجعية مبهمة تُسجّل بدقة أين وصلنا في قراءة السجل الخارجي بعد ضمان حفظ الأحداث في المصبّ."
+  real_life_example: "بعد حفظ رسائل Slack بأمان حتى `ts = 1733479200.000100`، يكتب `SqliteStore` القيمة داخل جدول `jisr_cursors` كي تبدأ جولة السحب التالية من بعد هذه الرسالة مباشرة."
+  full_explanation: |
+    **المؤشر (`Cursor` أو `Watermark`: علامة التقدّم المحفوظة)** هو رمز نصّي يحدّد آخر نقطة تمت معالجتها وتخزينها بنجاح من المصدر الخارجي.
+
+    في `jisr-core` تضم بنية `Cursor` حقلين فقط: `token: String` (النص المرجعي كما يصدره المزوّد، مثل `historyId` في Gmail أو `ts` في Slack) و`updated_at_utc: Timestamp` (وقت التحديث بتوقيت UTC). إبقاء النص مبهمًا (`opaque`) يعزل `jisr-runtime` عن صيغ كل مزوّد.
+
+    الأهم من ذلك أن `JisrRuntime` يتعامل مع المؤشر كنقطة **اعتماد نهائي (`commit point`)** لا كمؤشر قراءة: لا تُستدعى `StateStore::put_cursor` إلا *بعد* نجاح تسليم الدفعة عبر `EventSink::emit_batch` وتسجيل مفاتيحها عبر `StateStore::mark_seen`.
+
+related:
+  - cdc
+  - commit-after-persist
+  - cursor-expiration
+  - push-hint-cursor-pull
+modules:
+  - core
+  - runtime
+  - sqlite
+  - architecture

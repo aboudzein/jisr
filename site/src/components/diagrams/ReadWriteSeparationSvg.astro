@@ -1,0 +1,93 @@
+---
+import type { Lang } from '../../lib/glossary';
+
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = 'en' } = Astro.props;
+const isAr = lang === 'ar';
+const ariaLabel = isAr
+  ? 'فصل مسار القراءة الواردة IngestConnector عن مسار الكتابة الصادرة ActionConnector'
+  : 'Compile-time separation of inbound IngestConnector and outbound ActionConnector';
+const caption = isAr
+  ? 'عزل الصلاحيات على مستوى الأنواع: حلقة السحب الخلفية لا ترى ActionConnector أبدًا، بينما يمر كل فعل خارجي عبر IdempotencyKey وبوابة سياسات مستقلة.'
+  : 'Compile-time capability isolation: JisrRuntime owns only IngestConnector (read, watch), while ActionConnector / MCP writes (act) live behind an explicit policy boundary with ActionRequest::idempotency_key.';
+---
+
+<figure class="diagram-figure">
+  <div class="diagram-svg" dir="ltr">
+    <svg viewBox="0 0 740 265" role="img" aria-label={ariaLabel} xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="m-rw-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--accent)" />
+        </marker>
+        <marker id="m-rw-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--warn)" />
+        </marker>
+        <marker id="m-rw-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--muted)" />
+        </marker>
+      </defs>
+
+      <!-- Top Lane: READ / WATCH (Inbound Ingestion) -->
+      <rect x="16" y="18" width="708" height="92" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+      <text x="28" y="38" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--accent)">
+        INBOUND LANE — Capabilities &#123; read: true, watch: true, act: false &#125;
+      </text>
+
+      <rect x="28" y="48" width="160" height="50" rx="6" fill="var(--bg)" stroke="var(--border)" stroke-width="1.2" />
+      <text x="38" y="68" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--text)">External Provider</text>
+      <text x="38" y="86" font-family="var(--font-sans)" font-size="10" fill="var(--muted)">
+        {isAr ? 'بريد، دردشة، MCP قراءة' : 'Mail, Chat, MCP resources'}
+      </text>
+
+      <line x1="188" y1="73" x2="218" y2="73" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#m-rw-accent)" />
+
+      <rect x="222" y="48" width="210" height="50" rx="6" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.4" />
+      <text x="232" y="68" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--accent)">IngestConnector::pull</text>
+      <text x="232" y="86" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">JisrRuntime (lease + dedupe)</text>
+
+      <line x1="432" y1="73" x2="462" y2="73" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#m-rw-accent)" />
+
+      <rect x="466" y="48" width="244" height="50" rx="6" fill="var(--bg)" stroke="var(--border)" stroke-width="1.2" />
+      <text x="476" y="68" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--text)">EventSink -&gt; SignalEvent</text>
+      <text x="476" y="86" font-family="var(--font-sans)" font-size="10" fill="var(--ok)">
+        {isAr ? 'أحداث للقراءة فقط نحو بُنيان' : 'Read-only facts into Bunyan'}
+      </text>
+
+      <!-- Shared Foundation Middle Strip -->
+      <rect x="190" y="122" width="360" height="30" rx="6" fill="var(--bg)" stroke="var(--border)" stroke-width="1.2" />
+      <text x="370" y="141" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--muted)">
+        Shared foundation: TenantKey · ConnectorManifest · SecretStore
+      </text>
+
+      <!-- Dotted connections to shared foundation -->
+      <line x1="327" y1="98" x2="327" y2="118" stroke="var(--muted)" stroke-width="1.3" stroke-dasharray="3 3" marker-end="url(#m-rw-muted)" />
+      <line x1="413" y1="164" x2="413" y2="156" stroke="var(--muted)" stroke-width="1.3" stroke-dasharray="3 3" marker-end="url(#m-rw-muted)" />
+
+      <!-- Bottom Lane: ACT (Outbound Actions / MCP) -->
+      <rect x="16" y="164" width="708" height="86" rx="8" fill="var(--warn-soft)" stroke="var(--warn)" stroke-width="1.5" />
+      <text x="28" y="184" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--warn)">
+        OUTBOUND LANE — Capabilities &#123; act: true &#125; (Isolated from Background Sync Loop)
+      </text>
+
+      <rect x="28" y="194" width="186" height="44" rx="6" fill="var(--bg)" stroke="var(--border)" stroke-width="1.2" />
+      <text x="38" y="212" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--text)">Policy / Approval Gate</text>
+      <text x="38" y="228" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">idempotency_key required</text>
+
+      <line x1="214" y1="216" x2="244" y2="216" stroke="var(--warn)" stroke-width="1.8" marker-end="url(#m-rw-warn)" />
+
+      <rect x="248" y="194" width="232" height="44" rx="6" fill="var(--bg)" stroke="var(--warn)" stroke-width="1.4" />
+      <text x="258" y="212" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--warn)">ActionConnector::execute</text>
+      <text x="258" y="228" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">ActionRequest -&gt; MCP / SaaS API</text>
+
+      <line x1="480" y1="216" x2="510" y2="216" stroke="var(--warn)" stroke-width="1.8" marker-end="url(#m-rw-warn)" />
+
+      <rect x="514" y="194" width="196" height="44" rx="6" fill="var(--bg)" stroke="var(--border)" stroke-width="1.2" />
+      <text x="524" y="212" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--text)">ActionReceipt</text>
+      <text x="524" y="228" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">external_id + completed_at</text>
+    </svg>
+  </div>
+  <figcaption>{caption}</figcaption>
+</figure>

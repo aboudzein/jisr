@@ -1,0 +1,34 @@
+en:
+  title: "Bi-Temporal Timestamps"
+  short_intuition: "Storing both when an event happened in reality (`occurred_at_utc`) and when Jisr ingested it (`received_at_utc`) so late arrivals never rewrite history."
+  real_life_example: "Your laptop sleeps for 6 hours and misses an urgent email sent at `03:10 UTC`; when it wakes at `09:00 UTC`, `occurred_at_utc` stays `03:10 UTC` for timeline accuracy while `received_at_utc` records `09:00 UTC` so watermark sweeps never skip it."
+  full_explanation: |
+    Conflating when a message was created with when your sync worker observed it causes subtle data loss: if you ingest a delayed webhook using only `now()` or filter purely by upstream `occurred_at`, a 6-hour offline gap or delayed client queue looks invisible or corrupts event ordering.
+
+    `jisr_core::SignalEvent` records both perpendicular UTC clocks as dependency-free `Timestamp` values:
+    - `occurred_at_utc`: when the upstream event occurred according to the provider.
+    - `received_at_utc`: when the connector/runtime actually pulled and normalized the signal.
+
+    Downstream layers in `Bunyan` rely directly on this pair: `bunyan-revision` maps `occurred_at_utc` onto **valid time** (what held true when) and `received_at_utc` onto **transaction time** (when the system learned it), while `jisr-core`'s civil UTC calendar formatting stays 100% pure with zero external date-crate I/O.
+
+ar:
+  title: "الطوابع الزمنية ثنائية المحور (Bi-Temporal Timestamps)"
+  short_intuition: "حفظ وقتين مستقلّين لكل حدث: متى وقع فعليًا في المصدر (`occurred_at_utc`) ومتى التقطه جسر (`received_at_utc`)، كي لا تضيع الرسائل المتأخرة."
+  real_life_example: "نام الحاسوب 6 ساعات ووصل بريد مهم في `03:10 UTC`؛ عند الاستيقاظ في `09:00 UTC` يحفظ الحدث `occurred_at_utc = 03:10` لترتيب الزمن الحقيقي، و`received_at_utc = 09:00` لتسجيل لحظة الاستلام الفعلي."
+  full_explanation: |
+    الخلط بين وقت وقوع الحدث عند المرسل ووقت وصوله إلى خادمك يربك السجلات الزمنية: الرسالة التي تأخرت ست ساعات أثناء سبات الجهاز إمّا أن تفوت مرشّحات الوقت أو تظهر كأنها أُرسلت الآن.
+
+    لهذا يفصل `SignalEvent` في `jisr-core` بين ساعتين دقيقتين من نوع `Timestamp` بتوقيت UTC:
+    - `occurred_at_utc`: لحظة حدوث الرسالة أو الموعد في النظام الخارجي.
+    - `received_at_utc`: لحظة استلام جسر لها ومعالجتها محليًا.
+
+    هذا الفصل يغذّي أنظمة `Bunyan` مباشرة؛ حيث يبني `bunyan-revision` على `occurred_at_utc` زمن الصلاحية الواقعي (`valid time`) وعلى `received_at_utc` زمن التسجيل في النظام (`transaction time`) دون أي التباس.
+
+related:
+  - signal-event
+  - clock-skew
+  - cursor-watermark
+modules:
+  - core
+  - sqlite
+  - architecture

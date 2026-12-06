@@ -1,0 +1,37 @@
+en:
+  title: "Hybrid Push-Hint + Cursor-Pull"
+  short_intuition: "Treat webhooks and sockets as an untrusted doorbell, while running one idempotent cursor-pull loop for all real data."
+  real_life_example: "Slack sends a `PushHint` webhook (`hint_token = \"ev-900\"`) while your worker deploys; `JisrRuntime` never parses the webhook as truth—it wakes `sync_once`, pulls cleanly from durable `Cursor`, and catches anything dropped while sleeping."
+  full_explanation: |
+    Pure push (webhooks/WebSockets) breaks when notifications arrive out of order, exceed payload limits, or drop during restarts. Pure pull (fixed-interval polling) either burns API rate quotas polling idle mailboxes or delays urgent messages.
+
+    **Hybrid Push-Hint + Cursor-Pull** combines the strengths of both without writing two parsers:
+    1. Any incoming webhook, WebSocket ping, or OS notification is wrapped as a lightweight `PushHint { tenant, hint_token, received_at_utc }`.
+    2. `JisrRuntime::handle_hint` immediately triggers `sync_once(&hint.tenant)`.
+    3. An adaptive fallback loop (`poll_interval_secs = 60` while active, relaxing to `idle_poll_interval_secs = 300` after `empty_polls_before_idle = 3` empty polls) calls the *exact same* `sync_once` function.
+
+    Because live wakeups and catch-up backfills execute one single `IngestConnector::pull(tenant, durable_cursor, secrets)` code path, gaps self-heal silently with zero live-vs-backfill parser drift.
+
+ar:
+  title: "السحب الهجين: إشعار دفع + سحب بالمؤشر (Push-Hint + Cursor-Pull)"
+  short_intuition: "التعامل مع إشعارات Webhook كجرس باب غير موثوق للتنبيه الفوري، مع الاعتماد على مسار سحب واحد عبر المؤشر لقراءة البيانات الفعلية."
+  real_life_example: "يرسل Slack إشعار `PushHint` أثناء إعادة تشغيل الخادم؛ لا يثق `JisrRuntime` بمحتوى الإشعار كمصدر نهائي، بل يوقظ `sync_once` ويسحب من آخر `Cursor` محفوظ فيسدّ أي فجوة تلقائيًا."
+  full_explanation: |
+    الدفع المحض (`Pure Push`: الاعتماد الكامل على Webhook أو WebSocket) يتعطل إذا سقط إشعار أثناء التحديث أو وصل بترتيب مقلوب. والسحب الدوري المحض (`Pure Pull`) إمّا أن يستنزف حدود الطلبات (`rate limits`) في حسابات خاملة أو يؤخر الرسائل العاجلة.
+
+    نمط **السحب الهجين (`Push-Hint + Cursor-Pull`)** يجمع الميزتين بمسار شيفرة واحد:
+    ١. يُحوَّل أي Webhook أو تنبيه نظام تشغيل إلى إشارة خفيفة اسمها `PushHint` (إشعار إيقاظ غير موثوق كمحتوى).
+    ٢. تستدعي `JisrRuntime::handle_hint` دالة المزامنة `sync_once` فورًا دون انتظار المؤقت.
+    ٣. يشغّل محرك `run()` مؤقتًا تكيّفيًا احتياطيًا (كل `60s` وقت النشاط، ويتراجع إلى `300s` بعد 3 جولات فارغة متتالية) يستدعي *نفس الدالة* `sync_once`.
+
+    وهكذا يتوحّد مسار اللحظة الحالية ومسار التعويض بعد الانقطاع داخل `IngestConnector::pull` واحدة بلا أي تباين في المحلّلات (`parsers`).
+
+related:
+  - cdc
+  - cursor-watermark
+  - commit-after-persist
+  - exponential-backoff-jitter
+modules:
+  - core
+  - runtime
+  - architecture

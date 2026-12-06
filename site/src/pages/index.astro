@@ -1,0 +1,196 @@
+---
+import Base from '../layouts/Base.astro';
+import LangSwitch from '../components/LangSwitch.astro';
+import { SITE, withBase } from '../consts';
+import { SITE_ORIGIN } from '../lib/glossary';
+
+const liveCrates = [
+  {
+    crateName: 'jisr-core',
+    status: 'live',
+    description:
+      'Pure zero-I/O connector contracts: TenantKey, ConnectorManifest, SignalEvent, ExternalIdentity, cursors, fencing leases, health, retry directives, and async ports.',
+    repoPath: 'crates/jisr-core',
+    docsPath: 'crates/jisr-core/docs/CONCEPTS.md',
+    sectionAnchor: '#component-1-identity-manifest',
+  },
+  {
+    crateName: 'jisr-runtime',
+    status: 'live',
+    description:
+      'Async Tokio ingestion engine: hybrid push-hint + cursor-pull convergence, lease fencing, commit-after-persist dedupe, typed backoff, auth circuit-breaker, and runnable walkthrough.',
+    repoPath: 'crates/jisr-runtime',
+    docsPath: 'crates/jisr-runtime/docs/CONCEPTS.md',
+    walkthroughPath: 'crates/jisr-runtime/examples/walkthrough.rs',
+    sectionAnchor: '#component-4-coordination-reliability',
+  },
+  {
+    crateName: 'jisr-sqlite',
+    status: 'live',
+    description:
+      'Bundled SQLite persistence adapter (rusqlite): WAL mode, versioned schema_migrations, monotonic lease epochs, and multi-tenant (scope, connection_id) isolation for StateStore & EventSink.',
+    repoPath: 'crates/jisr-sqlite',
+    docsPath: 'crates/jisr-sqlite/docs/ADR-003-sqlite-backend.md',
+    sectionAnchor: '#component-5-persistence-secret-ports',
+  },
+];
+
+const plannedCrates = [
+  {
+    crateName: 'jisr-postgres',
+    description:
+      'Multi-tenant Postgres backend implementing StateStore, SecretStore, and EventSink with database-anchored lease clocks and row-level isolation.',
+  },
+  {
+    crateName: 'jisr-mcp',
+    description:
+      'Model Context Protocol connector adapter bridging external MCP servers via McpOAuth into canonical SignalEvent streams and ActionConnector writes.',
+  },
+  {
+    crateName: 'jisr-gmail',
+    description:
+      'Gmail History API push-hint + incremental cursor connector with OAuth2Pkce onboarding and 410 recovery.',
+  },
+  {
+    crateName: 'jisr-slack',
+    description:
+      'Slack Events API + Conversations history backfill connector with thread_key correlation.',
+  },
+  {
+    crateName: 'jisr-whatsapp',
+    description:
+      'WhatsApp bridge connector with QrCode device pairing and lazy AttachmentRef media pointers.',
+  },
+  {
+    crateName: 'jisr-macos',
+    description:
+      'Local macOS bridge (Mail, Messages, Calendar, Notes) using LocalPermission TCC onboarding.',
+  },
+  {
+    crateName: 'jisr-bunyan',
+    description:
+      'Zero-glue EventSink bridge mapping SignalEvent and ExternalIdentity directly into bunyan-wake and bunyan-ground (ExternalKey).',
+  },
+];
+
+const enUrl = `${SITE_ORIGIN}${withBase('/')}`;
+const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
+---
+
+<Base lang="en" alternates={{ en: enUrl, ar: arUrl }}>
+  <section class="intro">
+    <div class="intro-top">
+      <h1>
+        <span>Jisr</span>
+        <span class="arabic-heading" lang="ar" dir="rtl">جسر</span>
+      </h1>
+      <LangSwitch lang="en" enHref={withBase('/')} arHref={withBase('/ar/')} />
+    </div>
+    <div class="epigraph">
+      <p class="epigraph-ar" lang="ar" dir="rtl">
+        الجِسر: ما يُوصَل به بين ضفّتين فيُعبر على ثِقة إلى البُنيان
+      </p>
+      <p class="epigraph-en">
+        <em>Jisr</em> — a sound bridge joining two banks, the full-I/O connector sibling to{' '}
+        <a href={SITE.bunyan}>Bunyan (<em>بُنيان</em>)</a>, carrying external signals cleanly into agent structures.
+      </p>
+    </div>
+    <p>
+      <strong>Jisr</strong> is a public Rust 2024 multi-crate workspace for modular connector contracts and hybrid
+      push/pull ingestion. Every crate separates pure contracts from async runtime coordination and storage ports so you
+      can study ingestion mechanics from first principles and hand clean, deduplicated signals straight to{' '}
+      <a href={SITE.bunyan}>Bunyan</a>.
+    </p>
+    <p class="muted">
+      <a href={withBase('/architecture/')}>Read the 6-component architecture deep-dive →</a> ·{' '}
+      <a href={withBase('/ar/architecture/')} lang="ar" dir="rtl">اقرأ بالعربية ←</a> ·{' '}
+      <a href={withBase('/glossary/')}>Bilingual Glossary (20 terms)</a> ·{' '}
+      <a href={SITE.github}>GitHub repository</a>
+    </p>
+  </section>
+
+  <section>
+    <h2 class="section-title">Flagship Visual Explainer</h2>
+    <ul class="module-list">
+      <li class="module-card">
+        <div class="module-card-head">
+          <span class="module-name">Jisr 6-Component Architecture</span>
+          <span class="badge">EN &amp; العربية</span>
+        </div>
+        <p class="module-desc">
+          Starts with a concrete laptop-sleep + 2-replica lease-contention trace before walking through all 6 Jisr
+          components, 6 inline SVG architecture diagrams, crash-recovery invariants, and honest edge cases.
+        </p>
+        <div class="module-links">
+          <a href={withBase('/architecture/')}>Read English explainer →</a>
+          <a href={withBase('/ar/architecture/')} lang="ar" dir="rtl">اقرأ الشرح بالعربية ←</a>
+          <a href={withBase('/glossary/')}>Technical Glossary</a>
+        </div>
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <h2 class="section-title">Live Crates</h2>
+    <ul class="module-list">
+      {
+        liveCrates.map((mod) => (
+          <li class="module-card">
+            <div class="module-card-head">
+              <span class="module-name">{mod.crateName}</span>
+              <span class="badge">{mod.status}</span>
+            </div>
+            <p class="module-desc">{mod.description}</p>
+            <div class="module-links">
+              <a href={withBase(`/architecture/${mod.sectionAnchor}`)}>Architecture section →</a>
+              <a href={`${SITE.github}/tree/main/${mod.repoPath}`}>Crate source</a>
+              <a href={`${SITE.github}/blob/main/${mod.docsPath}`}>CONCEPTS / ADR</a>
+              {mod.walkthroughPath && (
+                <a href={`${SITE.github}/blob/main/${mod.walkthroughPath}`}>Walkthrough</a>
+              )}
+            </div>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section>
+    <h2 class="section-title">Planned Connector &amp; Bridge Crates</h2>
+    <ul class="module-list">
+      {
+        plannedCrates.map((mod) => (
+          <li class="module-card">
+            <div class="module-card-head">
+              <span class="module-name">{mod.crateName}</span>
+              <span class="badge badge-planned">planned</span>
+            </div>
+            <p class="module-desc muted">{mod.description}</p>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section>
+    <h2 class="section-title">How to Read a Jisr Crate</h2>
+    <ol class="reading-steps">
+      <li>
+        Start with the <a href={withBase('/architecture/')}>visual architecture deep-dive</a> and hover any dotted term
+        for plain-language intuition.
+      </li>
+      <li>
+        Read <code>crates/&lt;name&gt;/docs/CONCEPTS.md</code> and <code>ADR-*.md</code> for first-principles trade-offs
+        and failure boundaries.
+      </li>
+      <li>
+        Follow the numbered tour inside <code>crates/&lt;name&gt;/src/lib.rs</code> from primitives up to the runtime
+        and SQLite store.
+      </li>
+      <li>
+        Run <code>cargo run -p jisr-runtime --example walkthrough</code> and trace every lease, crash recovery, and
+        health transition on stdout.
+      </li>
+    </ol>
+  </section>
+</Base>

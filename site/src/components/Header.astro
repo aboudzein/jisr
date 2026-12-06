@@ -1,0 +1,83 @@
+---
+import { SITE, withBase } from '../consts';
+import type { Lang } from '../lib/glossary';
+
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = 'en' } = Astro.props;
+const path = Astro.url.pathname;
+
+const links =
+  lang === 'ar'
+    ? [
+        { href: withBase('/ar/'), label: 'الرئيسية', exact: true },
+        { href: withBase('/ar/architecture/'), label: 'البنية المعمارية', exact: false },
+        { href: withBase('/ar/glossary/'), label: 'المعجم', exact: false },
+        { href: SITE.bunyan, label: 'بُنيان', exact: false },
+      ]
+    : [
+        { href: withBase('/'), label: 'Overview', exact: true },
+        { href: withBase('/architecture/'), label: 'Architecture', exact: false },
+        { href: withBase('/glossary/'), label: 'Glossary', exact: false },
+        { href: SITE.bunyan, label: 'Bunyan', exact: false },
+      ];
+
+const brandHref = lang === 'ar' ? withBase('/ar/') : withBase('/');
+const navLabel = lang === 'ar' ? 'التنقّل الرئيسي' : 'Main';
+const themeLabel = lang === 'ar' ? 'تبديل المظهر اللوني' : 'Switch colour theme';
+---
+
+<header class="site-header">
+  <a class="site-name" href={brandHref}>
+    <span>{SITE.shortTitle}</span>
+    <span class="arabic-mark" lang="ar" dir="rtl">{SITE.arabicTitle}</span>
+  </a>
+  <nav aria-label={navLabel}>
+    {
+      links.map((l) => {
+        const isCurrent = l.href.startsWith('http')
+          ? false
+          : l.exact
+            ? path === l.href || (lang === 'en' && path === SITE.basePath)
+            : path.startsWith(l.href);
+        return (
+          <a href={l.href} aria-current={isCurrent ? 'page' : undefined}>
+            {l.label}
+          </a>
+        );
+      })
+    }
+    <a href={SITE.github}>GitHub</a>
+    <button id="theme-toggle" type="button" aria-label={themeLabel} title={themeLabel}>
+      <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        <circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="1.8" />
+        <path
+          d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+        />
+      </svg>
+      <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        <path
+          d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linejoin="round"
+        />
+      </svg>
+    </button>
+  </nav>
+</header>
+
+<script>
+  const button = document.getElementById('theme-toggle');
+  button?.addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem('theme', next);
+  });
+</script>

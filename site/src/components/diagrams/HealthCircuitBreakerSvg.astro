@@ -1,0 +1,97 @@
+---
+import type { Lang } from '../../lib/glossary';
+
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = 'en' } = Astro.props;
+const isAr = lang === 'ar';
+const ariaLabel = isAr
+  ? 'آلة حالات صحة الاتصال وقاطع الدائرة في جسر'
+  : 'ConnectionHealth circuit-breaker and typed backoff state machine';
+const caption = isAr
+  ? 'آلة حالات ConnectionHealth: الأخطاء العابرة تنتظر بالتراجع الأسّي (Warn)، بينما انتهاء الصلاحية يفتح قاطع الدائرة فورًا (Down) إلى أن ينجح check_now.'
+  : 'Typed RetryDirective transitions: transient/429 errors enter Warn with next_retry_at_utc backoff, while AuthExpired or Fatal trips the Down circuit breaker with zero wasted API pulls until check_now() recovers.';
+---
+
+<figure class="diagram-figure">
+  <div class="diagram-svg" dir="ltr">
+    <svg viewBox="0 0 740 250" role="img" aria-label={ariaLabel} xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="m-health-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--ok)" />
+        </marker>
+        <marker id="m-health-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--warn)" />
+        </marker>
+        <marker id="m-health-danger" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--danger)" />
+        </marker>
+        <marker id="m-health-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--muted)" />
+        </marker>
+      </defs>
+
+      <!-- State: OK -->
+      <rect x="24" y="80" width="154" height="84" rx="8" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="1.8" />
+      <text x="101" y="106" text-anchor="middle" font-family="var(--font-mono)" font-size="13" font-weight="700" fill="var(--ok)">HealthStatus::Ok</text>
+      <text x="101" y="127" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--text)">failures = 0</text>
+      <text x="101" y="145" text-anchor="middle" font-family="var(--font-sans)" font-size="10.5" fill="var(--muted)">
+        {isAr ? 'مزامنة طبيعية' : 'Normal push + poll'}
+      </text>
+
+      <!-- State: WARN -->
+      <rect x="292" y="24" width="194" height="86" rx="8" fill="var(--warn-soft)" stroke="var(--warn)" stroke-width="1.8" />
+      <text x="389" y="48" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="700" fill="var(--warn)">HealthStatus::Warn</text>
+      <text x="389" y="68" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--text)">next_retry_at_utc = Some(t)</text>
+      <text x="389" y="88" text-anchor="middle" font-family="var(--font-sans)" font-size="10" fill="var(--muted)">
+        {isAr ? 'انتظار 429 أو تراجع أسّي' : '429 Retry-After or 2^n backoff'}
+      </text>
+
+      <!-- State: DOWN (Circuit Breaker) -->
+      <rect x="540" y="122" width="176" height="96" rx="8" fill="var(--danger-soft)" stroke="var(--danger)" stroke-width="1.8" />
+      <text x="628" y="148" text-anchor="middle" font-family="var(--font-mono)" font-size="12.5" font-weight="700" fill="var(--danger)">HealthStatus::Down</text>
+      <text x="628" y="168" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--text)">SyncOutcome::Deferred</text>
+      <text x="628" y="187" text-anchor="middle" font-family="var(--font-sans)" font-size="10" fill="var(--danger)">
+        {isAr ? 'قاطع دائرة: صفر طلبات' : 'Circuit open: 0 pulls'}
+      </text>
+      <text x="628" y="204" text-anchor="middle" font-family="var(--font-sans)" font-size="9.5" fill="var(--muted)">
+        {isAr ? 'بانتظار إعادة التفويض' : 'Awaits user re-auth'}
+      </text>
+
+      <!-- State: OFF -->
+      <rect x="24" y="192" width="154" height="44" rx="7" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+      <text x="101" y="213" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--muted)">HealthStatus::Off</text>
+      <text x="101" y="229" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">enabled = false</text>
+
+      <!-- Transitions -->
+      <!-- OK -> WARN -->
+      <path d="M 164 80 C 198 44, 240 44, 288 52" fill="none" stroke="var(--warn)" stroke-width="1.7" marker-end="url(#m-health-warn)" />
+      <text x="228" y="38" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--warn)">Transient / 429</text>
+
+      <!-- WARN -> OK -->
+      <path d="M 292 86 C 242 96, 206 102, 182 110" fill="none" stroke="var(--ok)" stroke-width="1.7" marker-end="url(#m-health-ok)" />
+      <text x="236" y="114" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--ok)">pull ok</text>
+
+      <!-- OK -> DOWN -->
+      <path d="M 178 138 L 536 154" fill="none" stroke="var(--danger)" stroke-width="1.7" marker-end="url(#m-health-danger)" />
+      <rect x="292" y="126" width="166" height="18" rx="4" fill="var(--bg)" />
+      <text x="375" y="139" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--danger)">AuthExpired | Fatal</text>
+
+      <!-- WARN -> DOWN -->
+      <path d="M 486 76 C 536 86, 560 98, 578 118" fill="none" stroke="var(--danger)" stroke-width="1.5" marker-end="url(#m-health-danger)" />
+      <text x="580" y="96" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--danger)">AuthExpired</text>
+
+      <!-- DOWN -> OK via check_now() -->
+      <path d="M 540 190 C 400 228, 280 218, 178 156" fill="none" stroke="var(--ok)" stroke-width="1.7" stroke-dasharray="5 3" marker-end="url(#m-health-ok)" />
+      <rect x="284" y="200" width="188" height="18" rx="4" fill="var(--bg)" />
+      <text x="378" y="213" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" font-weight="700" fill="var(--ok)">check_now(tenant) -&gt; Ok(())</text>
+
+      <!-- OK <-> OFF -->
+      <line x1="90" y1="164" x2="90" y2="188" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#m-health-muted)" />
+      <line x1="112" y1="192" x2="112" y2="168" stroke="var(--ok)" stroke-width="1.4" marker-end="url(#m-health-ok)" />
+    </svg>
+  </div>
+  <figcaption>{caption}</figcaption>
+</figure>

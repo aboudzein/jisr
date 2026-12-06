@@ -1,0 +1,127 @@
+---
+import type { Lang } from '../../lib/glossary';
+
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = 'en' } = Astro.props;
+const isAr = lang === 'ar';
+const ariaLabel = isAr
+  ? 'تسلسل حفظ الأحداث قبل المؤشر والاسترداد الآمن بعد الانهيار'
+  : 'Commit-after-Persist sequence and crash-before-cursor recovery diagram';
+const caption = isAr
+  ? 'لأن put_cursor تقع أخيرًا (الخطوة 5)، فأي انهيار بعد حفظ الأحداث يعيد السحب من cursor_k ويصفّي التكرار عبر mark_seen فيُسلَّم كل حدث مرة واحدة فقط.'
+  : 'Because StateStore::put_cursor runs LAST (Step 5), crashing after Step 3 replays cursor_k, detects already-delivered ExternalIdentity keys via is_duplicate, and commits cursor_{k+1} with zero duplicate emissions.';
+---
+
+<figure class="diagram-figure">
+  <div class="diagram-svg" dir="ltr">
+    <svg viewBox="0 0 740 315" role="img" aria-label={ariaLabel} xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="m-cap-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--accent)" />
+        </marker>
+        <marker id="m-cap-danger" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--danger)" />
+        </marker>
+        <marker id="m-cap-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--ok)" />
+        </marker>
+      </defs>
+
+      <!-- Top Header Band: Attempt 1 (Crashes before cursor) -->
+      <text x="16" y="24" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--danger)">
+        ATTEMPT 1 — CRASH BETWEEN STEP 3/4 AND STEP 5
+      </text>
+
+      <!-- Steps 1..4 in Attempt 1 -->
+      <rect x="16" y="36" width="126" height="68" rx="7" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+      <text x="26" y="55" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--accent)">1. PULL</text>
+      <text x="26" y="72" font-family="var(--font-mono)" font-size="10.5" fill="var(--text)">pull(cursor_k)</text>
+      <text x="26" y="90" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">-&gt; [e1, e2], c_{"{k+1}"}</text>
+
+      <line x1="142" y1="70" x2="158" y2="70" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#m-cap-accent)" />
+
+      <rect x="162" y="36" width="124" height="68" rx="7" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+      <text x="172" y="55" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--accent)">2. DEDUPE</text>
+      <text x="172" y="72" font-family="var(--font-mono)" font-size="10" fill="var(--text)">is_duplicate?</text>
+      <text x="172" y="90" font-family="var(--font-mono)" font-size="9.5" fill="var(--ok)">fresh = [e1, e2]</text>
+
+      <line x1="286" y1="70" x2="302" y2="70" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#m-cap-accent)" />
+
+      <rect x="306" y="36" width="128" height="68" rx="7" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="1.5" />
+      <text x="316" y="55" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--ok)">3. SINK</text>
+      <text x="316" y="72" font-family="var(--font-mono)" font-size="10.5" fill="var(--text)">emit_batch([e1,e2])</text>
+      <text x="316" y="90" font-family="var(--font-sans)" font-size="10" fill="var(--ok)">
+        {isAr ? 'حُفظت في المصبّ ✓' : 'Persisted in sink OK'}
+      </text>
+
+      <line x1="434" y1="70" x2="450" y2="70" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#m-cap-accent)" />
+
+      <rect x="454" y="36" width="118" height="68" rx="7" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="1.5" />
+      <text x="464" y="55" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--ok)">4. SEEN</text>
+      <text x="464" y="72" font-family="var(--font-mono)" font-size="10" fill="var(--text)">mark_seen([e1,e2])</text>
+      <text x="464" y="90" font-family="var(--font-mono)" font-size="9.5" fill="var(--ok)">jisr_dedupe OK</text>
+
+      <!-- Crash X before Step 5 -->
+      <line x1="572" y1="70" x2="594" y2="70" stroke="var(--danger)" stroke-width="1.8" stroke-dasharray="3 2" marker-end="url(#m-cap-danger)" />
+
+      <rect x="598" y="36" width="126" height="68" rx="7" fill="var(--danger-soft)" stroke="var(--danger)" stroke-width="1.6" />
+      <text x="608" y="55" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--danger)">5. CRASH BEFORE</text>
+      <text x="608" y="72" font-family="var(--font-mono)" font-size="10.5" fill="var(--danger)">put_cursor!</text>
+      <text x="608" y="90" font-family="var(--font-sans)" font-size="9.5" fill="var(--text)">
+        {isAr ? 'بقي المؤشر cursor_k' : 'Cursor stays cursor_k'}
+      </text>
+
+      <!-- Divider -->
+      <line x1="16" y1="132" x2="724" y2="132" stroke="var(--border)" stroke-width="1.2" stroke-dasharray="6 4" />
+
+      <!-- Bottom Band: Attempt 2 (Clean Recovery) -->
+      <text x="16" y="160" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--ok)">
+        ATTEMPT 2 — RESTART REPLAYS cursor_k WITH ZERO DUPLICATES
+      </text>
+
+      <rect x="16" y="174" width="132" height="72" rx="7" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+      <text x="26" y="193" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--accent)">1. RE-PULL</text>
+      <text x="26" y="211" font-family="var(--font-mono)" font-size="10.5" fill="var(--text)">pull(cursor_k)</text>
+      <text x="26" y="229" font-family="var(--font-sans)" font-size="10" fill="var(--muted)">
+        {isAr ? 'إعادة سحب [e1, e2]' : 'Replays [e1, e2]'}
+      </text>
+
+      <line x1="148" y1="210" x2="168" y2="210" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#m-cap-accent)" />
+
+      <rect x="172" y="174" width="168" height="72" rx="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+      <text x="182" y="193" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--accent)">2. DEDUPE HIT</text>
+      <text x="182" y="211" font-family="var(--font-mono)" font-size="10.5" fill="var(--text)">is_duplicate == true</text>
+      <text x="182" y="229" font-family="var(--font-mono)" font-size="10" fill="var(--ok)">emitted = 0, deduped = 2</text>
+
+      <line x1="340" y1="210" x2="360" y2="210" stroke="var(--ok)" stroke-width="1.6" marker-end="url(#m-cap-ok)" />
+
+      <rect x="364" y="174" width="166" height="72" rx="7" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+      <text x="374" y="193" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--muted)">3 &amp; 4. SKIP SINK</text>
+      <text x="374" y="211" font-family="var(--font-mono)" font-size="10" fill="var(--muted)">fresh.is_empty() == true</text>
+      <text x="374" y="229" font-family="var(--font-sans)" font-size="10" fill="var(--ok)">
+        {isAr ? 'لا يتصل بالمصبّ أبدًا' : 'Sink untouched (0 dupes)'}
+      </text>
+
+      <line x1="530" y1="210" x2="550" y2="210" stroke="var(--ok)" stroke-width="1.8" marker-end="url(#m-cap-ok)" />
+
+      <rect x="554" y="174" width="170" height="72" rx="7" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="1.6" />
+      <text x="564" y="193" font-family="var(--font-mono)" font-size="10" font-weight="700" fill="var(--ok)">5. COMMIT CURSOR</text>
+      <text x="564" y="211" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--text)">put_cursor(c_{"{k+1}"})</text>
+      <text x="564" y="229" font-family="var(--font-sans)" font-size="10" fill="var(--ok)">
+        {isAr ? 'تقدّم آمن دون تكرار ✓' : 'Safe advance completed'}
+      </text>
+
+      <!-- Bottom invariant note -->
+      <rect x="16" y="264" width="708" height="36" rx="6" fill="var(--bg)" stroke="var(--border)" stroke-width="1" />
+      <text x="28" y="286" font-family="var(--font-sans)" font-size="11" fill="var(--muted)">
+        {isAr
+          ? 'ملاحظة: لو انهار النظام بين الخطوة 3 و4، يحمي قيد UNIQUE + INSERT OR IGNORE داخل jisr_events المصبّ من أي تكرار.'
+          : 'Bonus guard: if a crash lands between Step 3 and Step 4, SqliteStore enforces UNIQUE(scope, connection_id, source, account, external_id).'}
+      </text>
+    </svg>
+  </div>
+  <figcaption>{caption}</figcaption>
+</figure>

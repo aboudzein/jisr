@@ -1,0 +1,32 @@
+en:
+  title: "WAL Mode (Write-Ahead Logging)"
+  short_intuition: "SQLite's concurrency mode that appends changes to a sequential log so readers never block writers and crashes recover atomically."
+  real_life_example: "`SqliteStore::open` runs `PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;` so a UI or `Bunyan` reader can query `jisr_events` smoothly while `JisrRuntime` writes incoming batches."
+  full_explanation: |
+    In SQLite's default rollback-journal mode, a write transaction locks out all readers until commit completes, causing `SQLITE_BUSY` errors whenever a dashboard reads connection health while an ingestion worker persists a sync batch.
+
+    **WAL Mode (`journal_mode = WAL`)** writes new mutations sequentially into an append-only `-wal` file rather than overwriting the main database pages in-place:
+    - Readers continue seeing a consistent snapshot without blocking the active writer.
+    - Combined with `PRAGMA busy_timeout = 5000`, `PRAGMA foreign_keys = ON`, and `TransactionBehavior::Immediate` inside `acquire_lease`, `SqliteStore` serializes lease epochs cleanly without reader starvation.
+    - High-concurrency multi-pod deployments later swap `SqliteStore` for `jisr-postgres` implementing the exact same `StateStore` and `EventSink` traits.
+
+ar:
+  title: "وضع سجل الكتابة المسبقة (WAL Mode / Write-Ahead Logging)"
+  short_intuition: "نمط عمل في SQLite يسجّل التعديلات في ملف متتابع أولًا، فيسمح للقارئين بمطالعة البيانات بسلاسة أثناء كتابة الموصّل من غير تعليق."
+  real_life_example: "عند فتح `SqliteStore` يفعّل تلقائيًا `journal_mode = WAL` و`busy_timeout = 5000`، فتتمكن الواجهة أو `Bunyan` من قراءة `jisr_events` فورًا بينما يكتب محرك المزامنة دفعة جديدة."
+  full_explanation: |
+    في الوضع الافتراضي القديم لـ SQLite تُقفل قاعدة البيانات أمام جميع القراء لحظة بدء أي كتابة، فتظهر أخطاء `SQLITE_BUSY` بمجرد محاولة قراءة حالة اتصال أثناء حفظ الأحداث.
+
+    يحلّ **وضع سجل الكتابة المسبقة (`WAL Mode`: التدوين المتتابع قبل الدمج)** هذه المشكلة عبر كتابة التعديلات الجديدة في ملف `-wal` إضافي بدل تعديل صفحات الملف الرئيسي فورًا:
+    - يقرأ المستهلكون لقطة متماسكة بلا انتظار الكاتب، ولا يحجب الكاتب القارئين.
+    - مع `foreign_keys = ON` و`TransactionBehavior::Immediate` داخل `acquire_lease`، يضمن `SqliteStore` تعاقب أرقام `fencing_token` بلا تعارض.
+    - وعند الحاجة لتوسيع الخدمة إلى عدة خوادم (`pods`) متزامنة، تُبدَّل فقط `SqliteStore` بمحوّل `jisr-postgres` على الواجهتين نفسيهما (`StateStore` و`EventSink`).
+
+related:
+  - fencing-lease
+  - commit-after-persist
+  - functional-core-imperative-shell
+  - tenant-isolation
+modules:
+  - sqlite
+  - architecture

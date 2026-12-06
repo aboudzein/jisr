@@ -1,0 +1,32 @@
+en:
+  title: "ExternalIdentity"
+  short_intuition: "The `(source, account, external_id)` triple that uniquely identifies one external item across retries, pages, and downstream entity graphs."
+  real_life_example: "`SignalEvent::external_identity()` extracts `ExternalIdentity::new(\"slack\", \"T012345\", \"C999:1733479200.000100\")`, stopping duplicate delivery in `jisr_dedupe` and mapping straight into `bunyan-ground`'s deterministic `ExternalKey`."
+  full_explanation: |
+    Deduplicating only by raw `external_id` breaks immediately when a workspace connects two Slack workspaces or two Gmail accounts that happen to issue overlapping message IDs like `"1042"`.
+
+    `jisr_core::ExternalIdentity` pairs three non-empty fields: `source` (provider family such as `"gmail"` or `"slack"`), `account` (account/workspace ID such as `"owner@example.com"` or `"T012345"`), and `external_id` (the immutable item ID within that account).
+
+    Inside `jisr`, `ExternalIdentity` powers both `StateStore::is_duplicate` / `mark_seen` and the `UNIQUE (scope, connection_id, source, account, external_id)` table constraint in `SqliteStore`. Downstream, that exact triple maps one-to-one into `bunyan-ground`'s Stage 0 `ExternalKey`, giving entity resolution instant deterministic provenance with zero extra glue code.
+
+ar:
+  title: "الهوية الخارجية الفريدة (ExternalIdentity)"
+  short_intuition: "الثلاثية `(source, account, external_id)` التي تميّز كل عنصر خارجي بدقة عبر إعادة المحاولة والصفحات المتداخلة، وتربطه مباشرة برسم الكيانات في بُنيان."
+  real_life_example: "تستخرج `SignalEvent::external_identity()` الثلاثية `(\"slack\", \"T012345\", \"C999:1733479200.000100\")`، فتمنع تكرارها في `jisr_dedupe` وتتحول مباشرة إلى `ExternalKey` حتمي داخل `bunyan-ground`."
+  full_explanation: |
+    الاعتماد على `external_id` وحده لمنع التكرار يتعطل فورًا إذا ربط المستخدم حسابَي بريد أو مساحتَي عمل قد تتشابه فيهما أرقام الرسائل مثل `"1042"`.
+
+    تجمع `ExternalIdentity` في `jisr-core` ثلاثة حقول إلزامية غير فارغة: `source` (نوع المزوّد مثل `gmail` أو `slack`)، و`account` (معرّف الحساب أو مساحة العمل)، و`external_id` (المعرّف الثابت للعنصر داخل ذلك الحساب).
+
+    تعمل هذه الثلاثية مفتاحًا أساسيًا لآليتَي منع التكرار في `StateStore` (`is_duplicate` و`mark_seen`) وفي قيد `UNIQUE` داخل `jisr_events`، كما تطابق واحدًا لواحد `ExternalKey` في `bunyan-ground` لتربط الحقائق بمصدرها دون تخمين.
+
+related:
+  - signal-event
+  - at-least-once-vs-effectively-once
+  - commit-after-persist
+  - tenant-isolation
+modules:
+  - core
+  - runtime
+  - sqlite
+  - architecture

@@ -1,0 +1,33 @@
+en:
+  title: "Circuit Breaker"
+  short_intuition: "Automatically stopping wasted API calls when credentials expire or a connection breaks permanently—waiting cleanly for human recovery instead of hammering."
+  real_life_example: "When an OAuth refresh token is revoked (`RetryDirective::AuthExpired`), `JisrRuntime` flips `ConnectionHealth` to `Down`; subsequent `sync_once` calls return `SyncOutcome::Deferred` with zero upstream network calls until `check_now` succeeds."
+  full_explanation: |
+    Blind retries cannot fix a revoked OAuth token, revoked macOS TCC permission, or misconfigured tenant endpoint—yet naive workers keep calling the provider thousands of times per day, burning rate quotas and filling logs with identical `401` failures.
+
+    Jisr pairs typed error classification (`ConnectorError { directive: RetryDirective, message }`) with persisted `ConnectionHealth` (`Ok`, `Warn`, `Down`, `Off`) to form an explicit **Circuit Breaker**:
+    - Transient errors and `429` rate limits move health to `Warn` with an explicit `next_retry_at_utc`.
+    - `AuthExpired` or `Fatal` errors trip the breaker directly to `HealthStatus::Down` (`next_retry_at_utc = None`), so `should_defer()` short-circuits every automated poll and `PushHint` with **zero upstream pulls**.
+    - Once the operator re-authorizes credentials, `JisrRuntime::check_now(tenant)` runs a lightweight `IngestConnector::health_check` probe and resets health cleanly to `Ok`.
+
+ar:
+  title: "قاطع الدائرة التشغيلية (Circuit Breaker)"
+  short_intuition: "إيقاف المحاولات الآلية فورًا عندما تنتهي صلاحية التوكن أو يقع خطأ دائم، والانتظار بهدوء لتدخل المستخدم بدل استنزاف الحصة بالطلبات الفاشلة."
+  real_life_example: "عند إلغاء رمز التحديث (`AuthExpired`)، ينقل `JisrRuntime` صحة الاتصال إلى `Down`؛ فتعود كل المحاولات التالية بـ `SyncOutcome::Deferred` دون إرسال أي طلب شبكي واحد حتى ينجح `check_now` بعد إعادة المصادقة."
+  full_explanation: |
+    إعادة المحاولة العمياء لن تصلح رمز `OAuth` ملغًى أو إذن نظام مرفوضًا؛ بل تستنزف حدود الواجهة وتُغرق السجلات بأخطاء `401` متكررة.
+
+    لهذا يجمع جسر بين تصنيف الأخطاء `RetryDirective` وحالة الصحة المحفوظة `ConnectionHealth` (`Ok`, `Warn`, `Down`, `Off`) كـ **قاطع دائرة صريح (`Circuit Breaker`)**:
+    - الأخطاء العابرة وحدود المعدل `429` تنقل الحالة إلى `Warn` مع وقت إعادة محسوب `next_retry_at_utc`.
+    - أخطاء `AuthExpired` أو `Fatal` تنقل الحالة فورًا إلى `Down` فتتوقف المزامنة الآلية تمامًا (`SyncOutcome::Deferred`: صفر استدعاءات للمزوّد).
+    - بعد أن يجدّد المستخدم التفويض، يفحص `JisrRuntime::check_now` الاتصال عبر `health_check` الخفيفة ويعيده فورًا إلى `Ok`.
+
+related:
+  - exponential-backoff-jitter
+  - oauth2-pkce
+  - tenant-isolation
+modules:
+  - core
+  - runtime
+  - sqlite
+  - architecture

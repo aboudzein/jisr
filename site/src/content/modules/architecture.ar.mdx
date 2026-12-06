@@ -1,0 +1,382 @@
+---
+title: "بنية جسر (Jisr): الموصّلات المعيارية والسحب الهجين للإشارات"
+crateName: "jisr-core · jisr-runtime · jisr-sqlite"
+description: "رحلة معمارية من المبادئ الأولى عبر مكوّنات جسر الستة: عزل المستأجرين، السحب الهجين بالإشعار والمؤشر، تسوير العقود، حفظ الأحداث قبل المؤشر، وتسليم الإشارات بنظافة إلى بُنيان."
+date: 2026-12-06
+status: "live"
+repoPath: "crates"
+lang: "ar"
+---
+
+import Term from '../../components/Term.astro';
+import SixComponentHandoffSvg from '../../components/diagrams/SixComponentHandoffSvg.astro';
+import HybridPushPullSvg from '../../components/diagrams/HybridPushPullSvg.astro';
+import CommitAfterPersistSvg from '../../components/diagrams/CommitAfterPersistSvg.astro';
+import LeaseFencingSvg from '../../components/diagrams/LeaseFencingSvg.astro';
+import HealthCircuitBreakerSvg from '../../components/diagrams/HealthCircuitBreakerSvg.astro';
+import ReadWriteSeparationSvg from '../../components/diagrams/ReadWriteSeparationSvg.astro';
+
+**جسر (`Jisr`)** هو الشقيق المختص بالإدخال والإخراج لمشروع [`بُنيان (Bunyan)`](https://aboudzein.github.io/bunyan/). وبينما تحافظ مكتبات بُنيان على نقاء نواتها بدون أي شبكة أو قواعد بيانات (`zero-I/O` في `bunyan-ground` و`bunyan-revision` و`bunyan-wake`)، لا بدّ من جسر متين يتعامل مع العالم الخارجي الفوضوي: رموز المصادقة، وإشعارات الويب التي تضيع أثناء إعادة التشغيل، وانقطاع الاتصال لساعات عند نوم الحاسوب، وحدود الطلبات `429`، وتنافس العاملين في السحابة، دون أن يفقد رسالة واحدة أو يكرّرها.
+
+يؤدّي جسر هذا الدور عبر ثلاث حزم حيّة في Rust 2024: نواة العقود الصافية ([`jisr-core`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-core))، ومحرك التشغيل غير المتزامن فوق Tokio ([`jisr-runtime`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-runtime))، ومحوّل SQLite بوضع WAL ([`jisr-sqlite`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-sqlite)).
+
+---
+
+## قبل النظريات: حالة واقعية كاملة (المدخلات ← ما يحدث ← المخرجات)
+
+تخيّل مهندسًا يربط حسابين عبر جسر: بريده الشخصي `TenantKey::owner("gmail-primary")` وقناة الفريق في العمل `TenantKey::new("org_northwind", "slack-ops")`، بينما يشترك خادمان سحابيان (`worker-a` و`worker-b`) في قاعدة البيانات نفسها.
+
+<div class="example-box">
+
+**الحالة الابتدائية:**
+
+- آخر مزامنة ناجحة كانت عند `03:00 UTC` (مؤشر البريد `hist-500` ومؤشر Slack `1733454000.000100`).
+- دخل الحاسوب المحمول في سبات دام **6 ساعات** (`03:00` إلى `09:00 UTC`) ففاتته تنبيهات WebSocket؛ وفي الوقت نفسه استيقظ الخادمان السحابيان `worker-a` و`worker-b` معًا لتنفيذ مزامنة قناة `org_northwind:slack-ops`.
+- خلال ساعات السبات وصلت رسالة بريد عاجلة `gm-101` بعنوان «امتلاء قرص قاعدة البيانات 94%» عند `03:12 UTC` مرفق معها ملف PDF بحجم 12 ميغابايت، وتلتها رسالتان عاجلتان في Slack هما `sl-201` و`sl-202`.
+
+**المدخلات:**
+
+١. عند `09:00:00Z` يستقبل `worker-a` إشعار Webhook (<Term id="push-hint-cursor-pull" lang="ar">`PushHint`</Term>: جرس تنبيه فوري) من Slack برمز `ev-900`، وفي اللحظة نفسها ينطلق المؤقّت التكيّفي (`fallback poll`) لحساب `gmail-primary`.
+٢. يعيد المزوّدان التغييرات الجديدة فقط: سجلّ Gmail بعد `hist-500` يرجع `[gm-101]` مع `next_cursor = "hist-501"`، وSlack يرجع `[sl-201, sl-202]` مع `next_cursor = "1733475600.000200"`.
+
+**ما يحدث خطوة بخطوة:**
+
+١. **عزل الهوية (<Term id="tenant-isolation" lang="ar">`TenantKey`</Term>):** يُفصل كل مؤشر وقفل وحالة صحة وسجل منع تكرار بالزوج `(scope, connection_id)`، فلا تختلط بيانات البريد الشخصي مع قناة المؤسسة أبدًا.
+٢. **السحب بالمؤشر بدل الوثوق بجرس الويب:** يتجاهل `worker-a` متن الـ Webhook كمصدر حقيقة، ويستدعي `IngestConnector::pull` من آخر مؤشر محفوظ `hist-500` و`1733454000.000100`، فيُلتقط كل ما وصل أثناء ساعات النوم الست.
+٣. **التوحيد القياسي (<Term id="signal-event" lang="ar">`SignalEvent`</Term>):** تتحوّل الرسائل إلى مظاريف موحّدة تحمل <Term id="external-identity" lang="ar">الهوية الخارجية (`ExternalIdentity`)</Term>، و<Term id="bitemporal-timestamps" lang="ar">طابعين زمنيين</Term> (`occurred_at_utc = 03:12Z` للوقت الحقيقي و`received_at_utc = 09:00Z` لوقت الاستلام)، ومؤشر مرفق خفيف `AttachmentRef` بدل تنزيل 12 ميغابايت في الذاكرة.
+٤. **تسوير القفل والتعافي من الانهيار:** يحجز `worker-a` <Term id="fencing-lease" lang="ar">عقد حجز (`Lease`)</Term> بمهلة 30 ثانية ورقم حقبة `fencing_token = 1`، ويحفظ `[sl-201, sl-202]` داخل `EventSink`، ثم يتوقف فجأة *قبل* حفظ المؤشر الجديد. بعد 35 ثانية يستلم `worker-b` القفل المنتهي برقم `fencing_token = 2`، ويعيد السحب من `1733454000.000100`، لكنه يجد الرسالتين في `StateStore::is_duplicate` فيتخطّى الإرسال المكرر ويثبّت المؤشر الجديد. وعندما يعود `worker-a` للعمل ويحاول تجديد قفله القديم (`token = 1`) يُرفض فورًا بخطأ `StoreError::LeaseLost`.
+
+**المخرجات الدقيقة:**
+
+- **صفر رسائل مفقودة** رغم نوم الحاسوب 6 ساعات أو سقوط الـ Webhook.
+- **صفر رسائل مكرّرة** رغم إعادة التشغيل وتداخل السحب.
+- **إشارات نظيفة وموحّدة** تصل <Term id="at-least-once-vs-effectively-once" lang="ar">بأثر فعلي لمرة واحدة</Term> إلى `bunyan-ground` (`ExternalKey`) و`bunyan-wake`.
+
+</div>
+
+<SixComponentHandoffSvg lang="ar" />
+
+---
+
+<span id="component-1"></span>
+
+## المكوّن الأول: الهوية وبطاقة التعريف (`TenantKey` + `ConnectorManifest`)
+
+- **ماذا يستقبل:** إحداثيات الحساب والمؤسسة (`scope`, `connection_id`) وقدرات الموصّل المعلنة.
+- **ما وظيفته:** يفرض <Term id="tenant-isolation" lang="ar">عزل المستأجرين (`TenantKey`)</Term> من السطر الأول، ويتيح لكل موصّل وصف طريقة ربطه وصلاحياته عبر <Term id="connector-manifest" lang="ar">بطاقة التعريف (`ConnectorManifest`)</Term> دون شيفرة واجهة مخصصة.
+- **ماذا يُخرج:** مفاتيح اتصال محمية (`TenantKey::owner("gmail-primary")` أو `TenantKey::new("org_northwind", "slack-ops")`) مع وصف كامل لتدفق المصادقة (`AuthFlow`) وأعلام القدرات (`{ read, watch, act }`).
+- **مثال واقعي:** يعلن موصّل Gmail بطاقته باستخدام <Term id="oauth2-pkce" lang="ar">`OAuth2Pkce`</Term> (تسجيل دخول آمن عبر المتصفح دون سر عميل ثابت) وقدرات `read_watch()`. وبذلك تعرض لوحة التحكم أو أداة الطرفية بطاقة ربط واحدة متسقة لأي موصّل جديد.
+
+كما تتحقق الدالة `JisrRuntime::filter_fresh_events` من تطابق `event.tenant == *tenant` لكل حدث وارد، مانعةً أي خطأ برمجي في أحد الموصّلات من تسريب بيانات مستأجر إلى آخر (`RuntimeError::TenantMismatch`).
+
+<details>
+<summary>تتبّع الشيفرة وجدول أنماط المصادقة (`TenantKey` و`AuthFlow` و`ConnectorManifest`)</summary>
+
+```rust
+use jisr_core::{AuthFlow, Capabilities, ConnectorManifest, TenantKey};
+
+let manifest = ConnectorManifest::new(
+    "gmail",
+    "Gmail",
+    "Incremental email ingestion via History API",
+    AuthFlow::OAuth2Pkce, // أيضًا: McpOAuth, QrCode, ApiKey, LocalPermission
+)
+.with_capabilities(Capabilities::read_watch())
+.with_setup_step("Sign in via browser OAuth 2.0 PKCE")
+.with_setup_step("Grant gmail.readonly scope");
+
+manifest.validate()?; // يرفض المعرّف أو الاسم أو الوصف الفارغ
+
+let local = TenantKey::owner("gmail-primary");                // scope = "owner"
+let org   = TenantKey::new("org_northwind", "slack-ops");     // scope = "org_northwind"
+```
+
+| نوع `AuthFlow` | أمثلة الاستخدام | ما يُحفظ داخل `SecretStore` |
+| --- | --- | --- |
+| `OAuth2Pkce` | Gmail، التقويم، GitHub | رموز الوصول والتحديث |
+| `McpOAuth` | خوادم بروتوكول MCP البعيدة | توكن OAuth المكتشَف تلقائيًا |
+| `QrCode` | ربط أجهزة الدردشة (WhatsApp) | مفتاح جلسة الجهاز المقترن |
+| `ApiKey` | منصات التذاكر وواجهات REST | مفتاح API شخصي أو خدمي |
+| `LocalPermission` | تطبيقات macOS (البريد/الرسائل) | حالة إذن الخصوصية المحلي |
+
+</details>
+
+---
+
+<span id="component-2"></span>
+
+## المكوّن الثاني: النقل والمؤشر (`IngestConnector`: السحب الهجين بالإشعار والمؤشر)
+
+- **ماذا يستقبل:** إشعارات الدفع غير الموثوقة (<Term id="push-hint-cursor-pull" lang="ar">`PushHint`</Term>)، ونبضات المؤقت التكيّفي، وآخر <Term id="cursor-watermark" lang="ar">مؤشر محفوظ (`Cursor`)</Term>.
+- **ما وظيفته:** يجمع سرعة الاستجابة الفورية مع موثوقية <Term id="cdc" lang="ar">التقاط التغييرات التدريجي (`CDC`)</Term> في مسار سحب واحد هو `IngestConnector::pull`.
+- **ماذا يُخرج:** صفحات مرتّبة `SyncBatch { events, next_cursor, has_more }` محدودة بسقف `max_pages_per_sync` (`32` صفحة في الجولة) حتى لا يحتكر حساب ضخم موارد المستأجرين الآخرين.
+- **مثال واقعي:** عند وصول إشعار Webhook من Slack، لا يتعامل المحرك مع محتواه كحقيقة نهائية؛ بل يستدعي `sync_once` فورًا لسحب التغييرات من `Cursor` المحفوظ. وبالتوازي، يراقب المؤقت التكيّفي الحساب كل `60s` وقت النشاط ويتباطأ تلقائيًا إلى `300s` بعد `3` جولات فارغة متتالية.
+
+<HybridPushPullSvg lang="ar" />
+
+توحيد الدفع الفوري والسحب الاحتياطي داخل دالة `pull` واحدة يمنع تمامًا آفة تباين المحلّلات (`live parser vs backfill parser drift`).
+
+<details>
+<summary>مقارنة الاستراتيجيات الثلاث ومسار حلقة الصفحات (`sync_with_lease`)</summary>
+
+| الاستراتيجية | زمن الاستجابة | الأمان عند سقوط Webhook | استهلاك الحصة | مسارات الشيفرة |
+| --- | --- | --- | --- | --- |
+| **الدفع المحض (`Pure Push`)** | فوري | يفقد الرسائل بصمت | ممتاز | مساران منفصلان |
+| **السحب الدوري المحض (`Pure Pull`)** | بطيء (`60s–300s`) | آمن | يهدر الطلبات عند الخمول | 1 |
+| **السحب الهجين في جسر** | فوري عند `PushHint` | يعوّض أي سقوط تلقائيًا | تكيّفي (`60s -> 300s`) | **مسار واحد (`pull`)** |
+
+داخل `JisrRuntime::sync_with_lease`:
+1. قراءة `latest_cursor` من `StateStore::get_cursor` (إذا كان `None` يبدأ سحبًا تأسيسيًا محدودًا).
+2. تكرار السحب حتى حد `max_pages_per_sync = 32` مع تجديد عقد الحجز `renew_lease` بين كل صفحة والتي تليها.
+3. داخل `run()`: أي جولة تجلب أحداثًا (`emitted > 0`) تعيد عدّاد الخمول إلى الصفر (`60s`)، وبعد `3` جولات فارغة ينتقل الجدول إلى وضع التوفير (`300s`).
+
+</details>
+
+---
+
+<span id="component-3"></span>
+
+## المكوّن الثالث: التوحيد القياسي (`SignalEvent` و`ExternalIdentity` والطوابع ثنائية الزمن)
+
+- **ماذا يستقبل:** الحمولات الخام المختلفة لكل مزوّد (MIME في البريد، Slack JSON، محادثات الدردشة، مواعيد التقويم).
+- **ما وظيفته:** يحوّل كل رسالة أو حدث إلى بنية <Term id="signal-event" lang="ar">`SignalEvent`</Term> موحّدة تحمل <Term id="external-identity" lang="ar">هوية خارجية ثلاثية (`ExternalIdentity`)</Term> و<Term id="bitemporal-timestamps" lang="ar">طابعين زمنيين مستقلّين</Term> ومراجع مرفقات كسولة (`AttachmentRef`).
+- **ماذا يُخرج:** مظاريف صالحة (`validate()`) تتطابق ثلاثيتها `(source, account, external_id)` مباشرة واحدًا لواحد مع `ExternalKey` في `bunyan-ground`.
+- **مثال واقعي:** بريد أُرسل عند `03:12 UTC` بمرفق PDF حجمه 12 ميغابايت يتحوّل إلى `SignalEvent` يحفظ `occurred_at_utc = 03:12Z` و`received_at_utc = 09:00Z` مع `AttachmentRef { mime_type: "application/pdf", size_bytes: Some(12_582_912), .. }` دون تحميل ملف الـ 12 ميغابايت إلى الذاكرة أو SQLite ما لم يطلبه الوكيل لاحقًا.
+
+<details>
+<summary>خريطة الربط المباشر بين حقول `jisr-core` ووحدات `Bunyan`</summary>
+
+| الحقل في `jisr-core` | دوره داخل جسر | وجهته في `Bunyan` |
+| --- | --- | --- |
+| `ExternalIdentity { source, account, external_id }` | مفتاح منع التكرار الأساسي | `ExternalKey` الحتمي في `bunyan-ground` |
+| `tenant: TenantKey` | حدّ العزل `(scope, connection_id)` | عزل `ScopeId` عبر جميع الركائز |
+| `thread_key` و`sender_key` | تجميع السياق والمرسل | حواف `ContextGraph` وتجميع `bunyan-wake` |
+| `occurred_at_utc` | وقت حدوث الواقعة عند المزوّد | زمن الصلاحية (`valid time`) في `bunyan-revision` |
+| `received_at_utc` | وقت التقاطها في جسر | زمن المعاملة (`transaction time`) في `bunyan-revision` |
+| `kind`, `body`, `attachments` | نوع الإشارة والنص الصافي والمرفقات الكسولة | تقييم الأهمية في `bunyan-wake` والتلخيص في `bunyan-compact` |
+
+</details>
+
+---
+
+<span id="component-4"></span>
+
+## المكوّن الرابع: التنسيق والموثوقية (`JisrRuntime`: تسوير العقود، منع التكرار، التراجع، وقاطع الدائرة)
+
+- **ماذا يستقبل:** طلبات مزامنة متزامنة من عدّة عمال، وصفحات `SyncBatch`، وأخطاء موصّفة `ConnectorError`.
+- **ما وظيفته:** يمنع الكتابة المتعارضة بـ <Term id="fencing-lease" lang="ar">تسوير العقود (`Fencing Lease`)</Term>، ويضمن تسليمًا <Term id="at-least-once-vs-effectively-once" lang="ar">بأثر لمرة واحدة</Term> عبر <Term id="commit-after-persist" lang="ar">اعتماد المؤشر بعد الحفظ (`Commit-after-Persist`)</Term>، ويدير <Term id="exponential-backoff-jitter" lang="ar">التراجع الأسّي</Term> و<Term id="circuit-breaker" lang="ar">قاطع دائرة المصادقة</Term>.
+- **ماذا يُخرج:** نتائج صريحة من نوع `SyncOutcome` (`Synced` أو `LeaseBusy` أو `Disabled` أو `Deferred` أو `Failed`) وحالة صحة محفوظة `ConnectionHealth` (`Ok` | `Warn` | `Down` | `Off`).
+
+### ٤.١ ترتيب الاعتماد بعد الحفظ (Commit-after-Persist)
+
+لأننا لا نستطيع جمع واجهة خارجية مع قاعدة بيانات في معاملة موزّعة واحدة، تفرض `JisrRuntime::persist_batch` أربع خطوات لا تتبدّل:
+١. استبعاد المكرّر داخل الصفحة وعبر `StateStore::is_duplicate`.
+٢. تسليم الأحداث الجديدة أولًا عبر `EventSink::emit_batch`.
+٣. تسجيل الهويات المسلّمة عبر `StateStore::mark_seen`.
+٤. تثبيت المؤشر الجديد عبر `StateStore::put_cursor` **في النهاية فقط**.
+
+<CommitAfterPersistSvg lang="ar" />
+
+### ٤.٢ تسوير العقود بين عاملين (Fencing Leases)
+
+قبل سحب أي صفحة، يطلب العامل عقد حجز بمهلة (`lease_ttl_secs = 30`) يحمل رقم حقبة متزايدًا (`fencing_token`). إذا كان القفل مشغولًا يعود العامل الآخر فورًا بـ `SyncOutcome::LeaseBusy` دون إزعاج المزوّد الخارجي. وإذا تعثّر `worker-a` وتجاوز المهلة فأخذ `worker-b` القفل برقم `fencing_token = 2`، فإن محاولة تجديد `worker-a` برقمه القديم تُقابل فورًا برفض حتمي `StoreError::LeaseLost`.
+
+<LeaseFencingSvg lang="ar" />
+
+### ٤.٣ التراجع الأسّي المصنّف وقاطع الدائرة
+
+كل خطأ من الموصّل يحمل تصنيف `RetryDirective` صريحًا كي لا يخمن المحرك من نصوص الأخطاء:
+- **`Transient`:** انتظار يتضاعف أسّيًا وفق $\Delta_n = \min\!\left(\max(b, 1) \cdot 2^{\min(n - 1,\, 16)},\, d_{\max}\right)$ بالقيم الافتراضية $b = 2\text{ s}$ وسقف $d_{\max} = 300\text{ s}$ (الحالة `Warn`).
+- **`RateLimited { retry_after_secs }`:** التزام تام بمهلة `429 Retry-After` بين `1s` و`3600s` (الحالة `Warn`).
+- **`AuthExpired` أو `Fatal`:** فتح قاطع الدائرة فورًا إلى الحالة `Down` (`SyncOutcome::Deferred` مع **صفر طلبات للمزوّد**) حتى يجدّد المستخدم التفويض وتنجح `check_now(tenant)`.
+
+<HealthCircuitBreakerSvg lang="ar" />
+
+<details>
+<summary>جدول فترات التراجع ونتائج المحاكاة الفعلية (`examples/walkthrough.rs`)</summary>
+
+| عدد الإخفاقات المتتالية ($n$) | المعادلة | التأخير المحسوب | حالة الصحة |
+| --- | --- | --- | --- |
+| `1` | $2 \cdot 2^0$ | `2s` | `Warn` |
+| `2` | $2 \cdot 2^1$ | `4s` | `Warn` |
+| `3` | $2 \cdot 2^2$ | `8s` | `Warn` |
+| `5` | $2 \cdot 2^4$ | `32s` | `Warn` |
+| `8+` | $\min(2 \cdot 2^7, 300)$ | `256s ← 300s` (السقف) | `Warn` |
+| `AuthExpired` / `Fatal` | `None` | متوقف (`Deferred`) | `Down` |
+
+عند تشغيل `cargo run -p jisr-runtime --example walkthrough` تنفّذ المحاكاة عبر `ManualClock` 6 سيناريوهات:
+1. استيقاظ فوري عبر `PushHint` لـ `owner:gmail-primary` (`gm-100`).
+2. سحب احتياطي متكيّف وإزالة تكرار متداخل لـ `sl-200` و`sl-201`.
+3. تنافس عقد بين `worker-a` و`worker-b` مع إثبات رفض `StoreError::LeaseLost`.
+4. محاكاة انهيار قبل حفظ المؤشر (`FailingPutCursorStore`) وإثبات أن إعادة التشغيل تُرجع `emitted = 0, deduped = 1` وتكمّل حفظ المؤشر.
+5. احترام `429 Retry-After(45s)` وعزل `AuthExpired` في حالة `Down` (`pulls: 1 -> 1`) ثم إعادته لـ `Ok` عبر `check_now`.
+
+<details>
+<summary>اختبر فهمك: ماذا لو انهار العامل بعد `emit_batch` (الخطوة 3) وقبل `mark_seen` (الخطوة 4)؟</summary>
+
+عند إعادة التشغيل يبقى المؤشر عند `cursor_k` ولم تُسجّل المفاتيح بعد في `jisr_dedupe`، فتعيد `JisrRuntime` إرسال الدفعة الواحدة تلك إلى `EventSink::emit_batch`. لكن في `SqliteStore` يحمل جدول `jisr_events` قيد `UNIQUE (scope, connection_id, source, account, external_id)` ويستخدم `INSERT OR IGNORE`، فيتجاهل الصفوف المكرّرة بصمت، ثم تسجل `mark_seen` المفاتيح ويتقدم المؤشر بأمان.
+
+</details>
+
+</details>
+
+---
+
+<span id="component-5"></span>
+
+## المكوّن الخامس: منافذ التخزين والأسرار (`StateStore` / `EventSink` مقابل `SecretStore`)
+
+- **ماذا يستقبل:** استدعاءات المنافذ غير المتزامنة عبر `BoxFuture` بدون أي احتكار لمكتبة async أو proc-macros.
+- **ما وظيفته:** يطبّق نمط <Term id="functional-core-imperative-shell" lang="ar">النواة الوظيفية الصافية والقشرة التنفيذية</Term> ويفصل أسرار المصادقة (`SecretStore`) فيزيائيًا عن حالة التشغيل والأحداث (`StateStore` و`EventSink`).
+- **ماذا يُخرج:** محوّل تخزين قابل للتبديل يبدأ من SQLite المدمج (<Term id="wal-mode" lang="ar">وضع WAL</Term> في `SqliteStore`) وينتقل إلى Postgres في السحابة دون تغيير سطر واحد في النواة أو المحرك.
+- **مثال واقعي:** على الجهاز المحلي يفتح `SqliteStore::open("jisr.db")` القاعدة مع تفعيل `WAL` و`busy_timeout = 5000` وهجرات مرقّمة (`schema_migrations`)، بينما تبقى مفاتيح OAuth محفوظة في `SecretStore` (مثل Keychain أو Vault) بعيدًا عن ملفات الحالة والسجلات.
+
+وملاحظة دقيقة في `jisr-sqlite`: عند استدعاء `release_lease` يقوم بتفريغ `owner_id = NULL` وتصفير `expires_at_utc = 0` دون حذف الصف من `jisr_leases`؛ وذلك كي يبقى عدّاد `fencing_token` تصاعديًا دائمًا حتى بعد تحرير القفل أو إعادة فتح القاعدة.
+
+<details>
+<summary>مخطط الجداول الخمسة في `jisr-sqlite` ومقارنة التوسّع نحو Postgres</summary>
+
+```sql
+CREATE TABLE IF NOT EXISTS jisr_cursors (
+    scope TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    token TEXT NOT NULL,
+    updated_at_utc INTEGER NOT NULL,
+    PRIMARY KEY (scope, connection_id)
+);
+
+CREATE TABLE IF NOT EXISTS jisr_dedupe (
+    scope TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    account TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    seen_at_utc INTEGER NOT NULL,
+    PRIMARY KEY (scope, connection_id, source, account, external_id)
+);
+
+CREATE TABLE IF NOT EXISTS jisr_leases (
+    scope TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    owner_id TEXT,
+    fencing_token INTEGER NOT NULL DEFAULT 0,
+    expires_at_utc INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (scope, connection_id)
+);
+
+CREATE TABLE IF NOT EXISTS jisr_health (
+    scope TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('ok', 'warn', 'down', 'off')),
+    last_error TEXT,
+    last_synced_at_utc INTEGER,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    next_retry_at_utc INTEGER,
+    PRIMARY KEY (scope, connection_id)
+);
+
+CREATE TABLE IF NOT EXISTS jisr_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    account TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    thread_key TEXT,
+    sender_key TEXT,
+    occurred_at_utc INTEGER NOT NULL,
+    received_at_utc INTEGER NOT NULL,
+    kind_json TEXT NOT NULL,
+    headers_json TEXT NOT NULL,
+    body TEXT NOT NULL,
+    attachments_json TEXT NOT NULL,
+    metadata_json TEXT NOT NULL,
+    UNIQUE (scope, connection_id, source, account, external_id)
+);
+```
+
+| المعيار | `jisr-sqlite` (حيّ الآن) | `jisr-postgres` (مخطّط) |
+| --- | --- | --- |
+| بيئة التشغيل | سطح المكتب، CLI، خادم منفرد | عدّة عمال موزعين في السحابة |
+| التزامن | `WAL` + `busy_timeout = 5000` + `Mutex` | معاملات MVCC وأقفال `FOR UPDATE` |
+| مرجع ساعة العقود | `Clock` المحلي (`SystemClock` / `ManualClock`) | ساعة خادم القاعدة `NOW()` |
+| مخزن الأسرار | منفذ `SecretStore` مستقل (Keychain) | منفذ `SecretStore` مستقل (KMS / Vault) |
+
+</details>
+
+---
+
+<span id="component-6"></span>
+
+## المكوّن السادس: القدرات الصادرة (`ActionConnector` وMCP مقابل `IngestConnector`)
+
+- **ماذا يستقبل:** طلب فعل صريح وموافق عليه `ActionRequest { tenant, idempotency_key, action, payload }` مع الاعتمادات من `SecretStore`.
+- **ما وظيفته:** يفرض <Term id="outbound-capability-isolation" lang="ar">عزل قدرات الكتابة الصادرة</Term> في نظام الأنواع بحيث لا تمتلك حلقة المزامنة الخلفية أي طريق لتنفيذ أوامر كتابة أو أدوات MCP، مع اشتراط وجود <Term id="idempotency-key" lang="ar">مفتاح منع التكرار (`idempotency_key`)</Term> في كل طلب خارجي.
+- **ماذا يُخرج:** إيصال تنفيذ صريح `ActionReceipt { external_id, completed_at_utc, metadata }` أو تصنيف خطأ موصّف `ConnectorError`.
+- **مثال واقعي:** إذا قرّر الوكيل إنشاء مسودة بريد أو الرد في Slack، يمر الطلب عبر `ActionConnector::execute` بمفتاح `idempotency_key = "reply-thread-42-1"`. لو انقطع الاتصال أثناء انتظار الرد، تعيد المحاولة إرسال المفتاح نفسه فلا تتكرّر المسودة؛ في حين يستحيل برمجيًا على `JisrRuntime` استدعاء `ActionConnector` أصلًا.
+
+<ReadWriteSeparationSvg lang="ar" />
+
+<details>
+<summary>مقارنة واجهات Rust: `IngestConnector` مقابل `ActionConnector` وربط MCP</summary>
+
+```rust
+pub trait IngestConnector: Send + Sync {
+    fn manifest(&self) -> &ConnectorManifest;
+    fn pull<'a>(&'a self, tenant: &'a TenantKey, cursor: Option<&'a Cursor>, secrets: &'a dyn SecretStore)
+        -> BoxFuture<'a, Result<SyncBatch, ConnectorError>>;
+    fn health_check<'a>(&'a self, tenant: &'a TenantKey, secrets: &'a dyn SecretStore)
+        -> BoxFuture<'a, Result<(), ConnectorError>>;
+}
+
+pub trait ActionConnector: Send + Sync {
+    fn manifest(&self) -> &ConnectorManifest;
+    fn execute<'a>(&'a self, request: &'a ActionRequest, secrets: &'a dyn SecretStore)
+        -> BoxFuture<'a, Result<ActionReceipt, ConnectorError>>;
+}
+```
+
+ينقسم بروتوكول **MCP** تلقائيًا عبر هذا الحاجز:
+- **موارد MCP واشتراكاتها (`Resources / Subscriptions`):** تتحول إلى `IngestConnector` للقراءة والمتابعة فقط (`McpOAuth`).
+- **أدوات MCP (`Tools`):** تُعزل داخل `ActionConnector` خلف بوابات الموافقة وبإلزامية `ActionRequest::idempotency_key`.
+
+</details>
+
+---
+
+## أين تنكسر أنظمة الموصّلات الساذجة؟ (حدود الواقع بصدق)
+
+١. **<Term id="clock-skew" lang="ar">انحراف الساعات (`Clock Skew`)</Term> والرسائل المتأخرة:**
+   - السحب اعتمادًا على وقت آخر استعلام (`since = last_sync`) يُسقط رسائل متأخرة ثوانٍ قليلة عن ساعة الخادم البعيد. الحل هو الاعتماد على مؤشرات متسلسلة (`Cursor`) أو نافذة تراجع متداخلة مع تصفية `ExternalIdentity`.
+   - في التوزيع السحابي بين عدّة خوادم، يجب حساب انتهاء مهلة القفل بساعة قاعدة البيانات (`NOW()`) لا بساعات الآلات الافتراضية المحلية.
+٢. **تدافع العمال الجماعي عند غياب التشتيت (`Thundering Herd & Jitter`):**
+   - إذا انقطع اتصال 5,000 مستأجر معًا ثم عادوا بنفس التراجع الأسّي الصارم، فسيضربون الخادم العائد في الثانية نفسها. لذلك نوزّع إعادة المحاولة بعشوائية كاملة (`Full Jitter`):
+
+$$
+t_{\text{jitter}} \sim \operatorname{Uniform}\!\big(0,\; \min(b \cdot 2^{\min(n-1,\, 16)},\, d_{\max})\big)
+$$
+
+٣. **<Term id="cursor-expiration" lang="ar">انتهاء صلاحية المؤشر (`Cursor Expiration`)</Term>:**
+   - خدمات مثل Gmail تحذف سجلّ التعديلات القديم وترد برمز `410 Gone` إذا غاب الجهاز أسابيع. الخطأ الشائع هو اعتباره عطلًا عابرًا يدور للأبد أو انتهاء مصادقة يعطّل التوكن السليم؛ الصحيح هو الرجوع إلى نافذة تعويض محدودة (مثل 14 يومًا) وترك `ExternalIdentity` يحذف المكرّر.
+٤. **المرفقات الضخمة غير المحدودة:**
+   - تنزيل ملفات PDF أو مقاطع الفيديو مباشرة داخل `SyncBatch` يفجّر الذاكرة ويبطئ SQLite. حفظ `AttachmentRef` كبيانات وصفية خفيفة فقط يحفظ سرعة السحب واستقرار المخزن.
+٥. **حدود تشغيلية أخرى:**
+   - **تعديل العناصر السابقة (`Edits`):** لأن `ExternalIdentity` يحجب تكرار المعرّف نفسه، على موصّلات التقاويم أو المستندات القابلة للتعديل إلحاق رقم نسخة مثل `"evt-42@v3"`.
+   - **مهلة HTTP مقارنة بـ `lease_ttl_secs`:** لأن `JisrRuntime` يجدّد العقد *بين* الصفحات، يجب أن تكون مهلة طلب الشبكة أقصر بوضوح من مهلة القفل (مثل `10s` للطلب مقابل `30s` للقفل).
+
+<details>
+<summary>مثال تطبيقي: التعافي من انتهاء المؤشر (`410 Gone`) وحساب أثر التشتيت العشوائي</summary>
+
+١. **استعادة `410 Gone` في Gmail:** عند انتهاء صلاحية `hist-100` القديمة، يطلب الموصّل قائمة محدودة لآخر 14 يومًا (`newer_than:14d`) ويستخرج `historyId` حديثًا. الرسائل الموجودة سابقًا في `jisr_dedupe` تُحجب تلقائيًا ويُمرّر الجديد فقط.
+٢. **حساب التدافع لـ 1,000 اتصال عند الإخفاق الرابع ($2 \cdot 2^3 = 16\text{ s}$):** بلا تشتيت تعود الألف اتصال كلها في الثانية 16 بالضبط (ذروة 1,000 طلب/ثانية)، ومع التشتيت العشوائي تتوزع إلى نحو `62.5` طلب/ثانية فقط على مدى 16 ثانية.
+
+</details>
+
+---
+
+## اقرأ الحزم وشغّل المحاكاة
+
+- **تصفّح الشيفرة:** [`jisr-core`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-core) · [`jisr-runtime`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-runtime) · [`jisr-sqlite`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-sqlite)
+- **تشغيل المحاكاة الكاملة:** `cargo run -p jisr-runtime --example walkthrough`
+- **المعجم الكامل:** [المعجم التقني ثنائي اللغة (20 مصطلحًا)](/jisr/ar/glossary/)
+- **استكمل الرحلة في بُنيان:** [الموقع البصري لمشروع بُنيان ←](https://aboudzein.github.io/bunyan/)

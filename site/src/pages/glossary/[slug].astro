@@ -1,0 +1,118 @@
+---
+import Base from '../../layouts/Base.astro';
+import LangSwitch from '../../components/LangSwitch.astro';
+import { withBase } from '../../consts';
+import {
+  getSortedGlossary,
+  MODULE_META,
+  renderInlineFormatting,
+  renderProseParagraphs,
+  SITE_ORIGIN,
+  type GlossaryEntry,
+} from '../../lib/glossary';
+
+export async function getStaticPaths() {
+  const entries = await getSortedGlossary();
+  const byId = Object.fromEntries(entries.map((entry) => [entry.id, entry]));
+
+  return entries.map((entry) => ({
+    params: { slug: entry.id },
+    props: { entry, byId },
+  }));
+}
+
+interface Props {
+  entry: GlossaryEntry;
+  byId: Record<string, GlossaryEntry>;
+}
+
+const { entry, byId } = Astro.props;
+const paragraphs = renderProseParagraphs(entry.data.en.full_explanation);
+const relatedEntries = entry.data.related
+  .map((id) => byId[id])
+  .filter((item): item is GlossaryEntry => Boolean(item));
+
+const enUrl = `${SITE_ORIGIN}${withBase(`/glossary/${entry.id}/`)}`;
+const arUrl = `${SITE_ORIGIN}${withBase(`/ar/glossary/${entry.id}/`)}`;
+---
+
+<Base
+  title={`${entry.data.en.title} · Glossary`}
+  description={entry.data.en.short_intuition}
+  lang="en"
+  type="article"
+  alternates={{ en: enUrl, ar: arUrl }}
+>
+  <article class="post glossary-detail">
+    <div class="glossary-breadcrumb-row">
+      <a class="glossary-back" href={withBase('/glossary/')}>← All glossary terms</a>
+      <LangSwitch
+        lang="en"
+        enHref={withBase(`/glossary/${entry.id}/`)}
+        arHref={withBase(`/ar/glossary/${entry.id}/`)}
+      />
+    </div>
+
+    <header class="post-header">
+      <h1>{entry.data.en.title}</h1>
+      <p class="glossary-counterpart-line" lang="ar" dir="rtl">
+        {entry.data.ar.title}
+      </p>
+      <p class="post-meta">
+        <code>{entry.id}</code>
+        <span> · </span>
+        <a href={withBase('/glossary.json')}>glossary.json</a>
+      </p>
+    </header>
+
+    <div class="callout callout-intuition">
+      <h2>Plain intuition</h2>
+      <p set:html={renderInlineFormatting(entry.data.en.short_intuition)} />
+    </div>
+
+    <div class="callout callout-example">
+      <h2>Real-life example</h2>
+      <p set:html={renderInlineFormatting(entry.data.en.real_life_example)} />
+    </div>
+
+    <section class="prose glossary-body">
+      <h2>How it works</h2>
+      {paragraphs.map((html) => <p set:html={html} />)}
+    </section>
+
+    {
+      relatedEntries.length > 0 && (
+        <section class="glossary-section">
+          <h2 class="section-title">Related terms</h2>
+          <ul class="glossary-chip-list">
+            {relatedEntries.map((rel) => (
+              <li>
+                <a class="glossary-chip" href={withBase(`/glossary/${rel.id}/`)}>
+                  {rel.data.en.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )
+    }
+
+    <section class="glossary-section">
+      <h2 class="section-title">Appears in</h2>
+      <ul class="glossary-chip-list">
+        {
+          entry.data.modules.map((mod) => {
+            const meta = MODULE_META[mod];
+            return (
+              <li>
+                <a class="glossary-chip" href={meta?.enPath ?? withBase('/architecture/')}>
+                  {meta?.crateName ?? mod} →
+                </a>
+              </li>
+            );
+          })
+        }
+      </ul>
+    </section>
+  </article>
+</Base>

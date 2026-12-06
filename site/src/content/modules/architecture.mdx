@@ -1,0 +1,414 @@
+---
+title: "Jisr Architecture: Modular Connectors & Hybrid Push/Pull Ingestion"
+crateName: "jisr-core · jisr-runtime · jisr-sqlite"
+description: "First-principles architecture of Jisr: 6 modular components bridging external apps via hybrid push-hint + cursor-pull, fencing leases, commit-after-persist dedupe, and typed health recovery into Bunyan."
+date: 2026-12-06
+status: "live"
+repoPath: "crates"
+lang: "en"
+---
+
+import Term from '../../components/Term.astro';
+import SixComponentHandoffSvg from '../../components/diagrams/SixComponentHandoffSvg.astro';
+import HybridPushPullSvg from '../../components/diagrams/HybridPushPullSvg.astro';
+import CommitAfterPersistSvg from '../../components/diagrams/CommitAfterPersistSvg.astro';
+import LeaseFencingSvg from '../../components/diagrams/LeaseFencingSvg.astro';
+import HealthCircuitBreakerSvg from '../../components/diagrams/HealthCircuitBreakerSvg.astro';
+import ReadWriteSeparationSvg from '../../components/diagrams/ReadWriteSeparationSvg.astro';
+
+**Jisr** (*جسر* — a sound bridge joining two banks) is the full-I/O connector sibling to [`Bunyan`](https://aboudzein.github.io/bunyan/) (*بُنيان*). While `Bunyan` keeps its domain cores pure and zero-I/O (entity resolution in `bunyan-ground`, belief revision in `bunyan-revision`, salience gating in `bunyan-wake`), something still has to talk to the messy outside world—handling OAuth tokens, dropped webhooks, laptop sleep gaps, HTTP `429` cooldowns, multi-replica locking, and crash recovery without duplicating or losing messages.
+
+Jisr does that heavy lifting across three live crates: a pure zero-I/O contracts core ([`jisr-core`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-core)), an async Tokio orchestration engine ([`jisr-runtime`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-runtime)), and a WAL-mode SQLite persistence adapter ([`jisr-sqlite`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-sqlite)).
+
+---
+
+## Before the theory: a real-life case (Input → What Happens → Output)
+
+Suppose an engineer uses Jisr across two connections: a personal mailbox `TenantKey::owner("gmail-primary")` and a team channel `TenantKey::new("org_northwind", "slack-ops")`, while two cloud worker pods (`worker-a` and `worker-b`) share the same durable store.
+
+<div class="example-box">
+
+**Starting state:**
+
+- Both accounts were last synced cleanly at `03:00 UTC` (`gmail-primary` cursor `hist-500`; `slack-ops` cursor `1733454000.000100`).
+- A personal laptop slept for **6 hours** (`03:00` to `09:00 UTC`), missing WebSocket pings; meanwhile `worker-a` and `worker-b` both wake up on cloud webhooks and compete to sync `org_northwind:slack-ops`.
+- During the sleep gap, an urgent email `gm-101` ("Prod DB disk 94%") arrived at `03:12 UTC` with a 12 MB PDF report attached, followed by Slack incident messages `sl-201` and `sl-202`.
+
+**Input:**
+
+1. At `09:00:00Z`, `worker-a` receives a Slack <Term id="push-hint-cursor-pull" lang="en">`PushHint`</Term> webhook (`hint_token = "ev-900"`), while the adaptive fallback timer fires for `gmail-primary`.
+2. Upstream providers return raw deltas: Gmail history after `hist-500` yields `[gm-101]` (`next_cursor = "hist-501"`), and Slack history yields `[sl-201, sl-202]` (`next_cursor = "1733475600.000200"`).
+
+**What Happens:**
+
+1. **Identity & Isolation (<Term id="tenant-isolation" lang="en">`TenantKey`</Term>):** Each sync immediately partitions state, secrets, leases, and deduplication tables by `(scope, connection_id)` so `owner:gmail-primary` and `org_northwind:slack-ops` never share cursors or keys.
+2. **Doorbell + Cursor Pull:** `worker-a` ignores the webhook body as canonical truth and calls `IngestConnector::pull(tenant, Some(cursor))` from `hist-500` and `1733454000.000100`. Nothing missed during the 6-hour sleep is lost.
+3. **Canonical Normalization (<Term id="signal-event" lang="en">`SignalEvent`</Term>):** Raw payloads become typed `SignalEvent` records carrying <Term id="external-identity" lang="en">`ExternalIdentity`</Term>, <Term id="bitemporal-timestamps" lang="en">bi-temporal timestamps</Term> (`occurred_at_utc = 03:12Z` preserved alongside `received_at_utc = 09:00Z`), and a lightweight metadata pointer `AttachmentRef` instead of buffering 12 MB inline.
+4. **Lease Fencing & Crash Recovery:** `worker-a` grabs a 30-second <Term id="fencing-lease" lang="en">fencing lease</Term> (`fencing_token = 1`) and persists `[sl-201, sl-202]` to `EventSink`, then stalls/crashes *before* writing `put_cursor`. At `09:00:35Z`, `worker-b` reclaims the expired lease (`fencing_token = 2`), re-pulls from `1733454000.000100`, detects `sl-201`/`sl-202` in `StateStore::is_duplicate`, skips `emit_batch`, and commits the new cursor. When `worker-a` wakes up and tries `renew_lease(token = 1)`, it is fenced out with `StoreError::LeaseLost`.
+
+**Exact Output:**
+
+- **Zero lost signals** across the 6-hour laptop sleep gap.
+- **Zero duplicate deliveries** even across webhook replay, overlapping windows, and crash-before-cursor recovery.
+- **Clean typed `SignalEvent`s** (`ExternalIdentity` -> `bunyan-ground` `ExternalKey`; `thread_key`, `occurred_at_utc`, `body` -> `bunyan-wake`) delivered <Term id="at-least-once-vs-effectively-once" lang="en">effectively once</Term> into `Bunyan`.
+
+</div>
+
+<SixComponentHandoffSvg lang="en" />
+
+---
+
+<span id="component-1-identity-manifest"></span>
+
+## Component 1: Identity & Manifest (`TenantKey` + `ConnectorManifest`)
+
+- **Takes in:** Raw workspace/account ownership coordinates (`scope`, `connection_id`) and declarative provider capabilities.
+- **Job:** Establishes multi-tenant isolation from day one via <Term id="tenant-isolation" lang="en">`TenantKey`</Term> and lets any connector describe how host apps should onboard and permission it via <Term id="connector-manifest" lang="en">`ConnectorManifest`</Term>.
+- **Gives out:** Validated, isolated connection keys (`TenantKey::owner("gmail-primary")` or `TenantKey::new("org_northwind", "slack-ops")`) plus deterministic onboarding metadata (`AuthFlow` + `{ read, watch, act }` flags).
+- **Concrete example:** A single-user CLI passes `TenantKey::owner("gmail-primary")` while a hosted team server passes `TenantKey::new("org_northwind", "slack-ops")`. When `gmail` registers its manifest declaring `AuthFlow::OAuth2Pkce` (<Term id="oauth2-pkce" lang="en">OAuth 2.0 PKCE</Term>) and `Capabilities::read_watch()`, any host UI renders a unified 1-step connect card with zero provider-specific hardcoding.
+
+Every contract table, secret lookup, worker lease, and emitted `SignalEvent` starts with `TenantKey { scope, connection_id }`. During ingestion, `JisrRuntime::filter_fresh_events` checks `&event.tenant == tenant` on every event—stopping a buggy connector from ever leaking one customer's message into another tenant's stream (`RuntimeError::TenantMismatch`).
+
+<details>
+<summary>Code &amp; schema trace: TenantKey, AuthFlow variants, and ConnectorManifest validation</summary>
+
+```rust
+use jisr_core::{AuthFlow, Capabilities, ConnectorManifest, TenantKey};
+
+let manifest = ConnectorManifest::new(
+    "gmail",
+    "Gmail",
+    "Incremental email ingestion via History API",
+    AuthFlow::OAuth2Pkce, // also: McpOAuth, QrCode, ApiKey, LocalPermission
+)
+.with_capabilities(Capabilities::read_watch())
+.with_setup_step("Sign in via browser OAuth 2.0 PKCE")
+.with_setup_step("Grant gmail.readonly scope");
+
+manifest.validate()?; // rejects blank id, display_name, or description
+
+let local = TenantKey::owner("gmail-primary");                // scope = "owner"
+let org   = TenantKey::new("org_northwind", "slack-ops");     // scope = "org_northwind"
+```
+
+Supported onboarding modes in `AuthFlow`:
+
+| `AuthFlow` variant | Typical connector | Credential stored in `SecretStore` |
+| --- | --- | --- |
+| `OAuth2Pkce` | Gmail, Calendar, GitHub | Access + refresh token |
+| `McpOAuth` | Remote MCP servers | Discovered OAuth token |
+| `QrCode` | WhatsApp Web bridge | Paired device session key |
+| `ApiKey` | Issue trackers, webhooks | Personal/service API token |
+| `LocalPermission` | macOS Mail/Messages/Notes | OS TCC grant verification |
+
+</details>
+
+---
+
+<span id="component-2-transport-cursor"></span>
+
+## Component 2: Transport & Cursor (`IngestConnector` Hybrid Push-Hint + Cursor-Pull)
+
+- **Takes in:** Untrusted <Term id="push-hint-cursor-pull" lang="en">`PushHint`</Term> wakeups, adaptive fallback poll ticks, and the tenant's durable <Term id="cursor-watermark" lang="en">`Cursor`</Term> (`Option<&Cursor>`).
+- **Job:** Bridges fast real-time notifications with gap-free <Term id="cdc" lang="en">Change Data Capture (CDC)</Term> pagination through a single `IngestConnector::pull` path.
+- **Gives out:** Ordered `SyncBatch { events, next_cursor, has_more }` pages bounded by `max_pages_per_sync` (`32` by default) so one noisy mailbox cannot starve other tenants.
+- **Concrete example:** When a Slack webhook hits the edge server (`PushHint { tenant, hint_token: Some("ev-900"), received_at_utc }`), the runtime never parses the webhook payload as canonical data—it immediately wakes `sync_once` and pulls cleanly from Slack's last persisted `Cursor`. Meanwhile, active tenants poll every `60s` and relax to `300s` (`idle_poll_interval_secs`) after `3` consecutive empty polls.
+
+<HybridPushPullSvg lang="en" />
+
+Why does Jisr refuse to trust webhook bodies as canonical events? Because webhooks drop during deploys, arrive out of order, and get truncated under provider payload caps. Treating them strictly as an untrusted doorbell eliminates the classic bug of maintaining two separate parsers (one for live webhooks and another for backfills).
+
+<details>
+<summary>Comparison table &amp; pagination loop trace (`IngestConnector::pull`)</summary>
+
+| Strategy | Latency | Dropped webhook safety | Quota efficiency | Code paths |
+| --- | --- | --- | --- | --- |
+| **Pure Push (webhooks only)** | Instant | Loses messages silently | High | 2 (live + manual repair) |
+| **Pure Pull (fixed timer)** | Slow (`60s–300s`) | Safe | Burns quota on idle accounts | 1 |
+| **Jisr Hybrid Push-Hint + Cursor-Pull** | Instant on hint | Self-heals on fallback poll | Adaptive (`60s -> 300s` idle) | **1 (`pull`)** |
+
+Inside `JisrRuntime::sync_with_lease`:
+1. Load `latest_cursor = state.get_cursor(tenant)` (`None` triggers bounded initial backfill).
+2. Loop up to `config.max_pages_per_sync` (`32`):
+   - Call `connector.pull(tenant, latest_cursor.as_ref(), secrets)`.
+   - Run `persist_batch` (filter -> sink -> mark_seen -> put_cursor).
+   - Stop when `!has_more` or page cap reached; otherwise renew lease before pulling the next page.
+3. Back in `run()`, if `emitted > 0`, reset `empty_streak = 0` (`60s` timer); once `empty_streak >= 3`, back off to `300s` until either new data arrives or a `PushHint` wakes the tenant.
+
+</details>
+
+---
+
+<span id="component-3-canonical-normalization"></span>
+
+## Component 3: Canonical Normalization (`SignalEvent`, `ExternalIdentity`, Bi-Temporal Clocks)
+
+- **Takes in:** Heterogeneous provider payloads (Gmail MIME JSON, Slack Socket events, WhatsApp chats, Calendar ICS, local Mail/Notes).
+- **Job:** Normalizes every upstream record into one schema-validated <Term id="signal-event" lang="en">`SignalEvent`</Term> with a deterministic <Term id="external-identity" lang="en">`ExternalIdentity`</Term>, <Term id="bitemporal-timestamps" lang="en">bi-temporal UTC timestamps</Term>, and lazy `AttachmentRef` pointers.
+- **Gives out:** Validated, serializable `SignalEvent` envelopes whose `(source, account, external_id)` identity maps 1:1 to `bunyan-ground`'s `ExternalKey`.
+- **Concrete example:** A delayed email sent at `03:12 UTC` with a 12 MB PDF report turns into `SignalEvent { kind: SignalKind::Message, occurred_at_utc: 03:12Z, received_at_utc: 09:00Z, attachments: [AttachmentRef { id: "att-1", mime_type: "application/pdf", size_bytes: Some(12_582_912), .. }] }`. Neither `jisr-sqlite` nor `Bunyan` downloads the 12 MB binary unless an agent explicitly requests it later.
+
+Keeping `occurred_at_utc` (upstream origin) separate from `received_at_utc` (ingestion wall clock) avoids silent ordering bugs whenever messages arrive late or laptops wake from sleep: `bunyan-revision` maps them straight onto **valid time** and **transaction time** without guessing.
+
+<details>
+<summary>Field mapping: Jisr `SignalEvent` &amp; `ExternalIdentity` → `Bunyan` (`bunyan-ground` / `bunyan-wake`)</summary>
+
+| `jisr-core` field | Role inside Jisr | Target in `Bunyan` |
+| --- | --- | --- |
+| `ExternalIdentity { source, account, external_id }` | Dedupe primary key (`jisr_dedupe` + `jisr_events`) | `bunyan-ground` Stage 0 `ExternalKey` |
+| `tenant: TenantKey` | Multi-tenant partition `(scope, connection_id)` | `ScopeId` boundary across all pillars |
+| `thread_key` / `sender_key` | Conversation &amp; author grouping | `bunyan-ground` `ContextGraph` edges &amp; `bunyan-wake` coalescing |
+| `occurred_at_utc` | Civil UTC timestamp from upstream | `bunyan-revision` valid time (`as_of_valid_time`) |
+| `received_at_utc` | Civil UTC ingestion clock in Jisr | `bunyan-revision` transaction time (`as_of_bitemporal`) |
+| `kind`, `headers`, `body`, `attachments` | Semantic type + clean text + lazy pointers | `bunyan-wake` salience scoring + `bunyan-compact` masking |
+
+</details>
+
+---
+
+<span id="component-4-coordination-reliability"></span>
+
+## Component 4: Coordination & Reliability (`JisrRuntime`: Fencing Leases, Dedupe, Backoff & Circuit-Breaker)
+
+- **Takes in:** Concurrent `sync_once` triggers across worker replicas, upstream `SyncBatch` pages, and typed `ConnectorError` failures.
+- **Job:** Prevents split-brain writes with <Term id="fencing-lease" lang="en">fencing leases</Term>, guarantees <Term id="at-least-once-vs-effectively-once" lang="en">effectively-once</Term> sink delivery via <Term id="commit-after-persist" lang="en">Commit-after-Persist</Term> ordering, schedules <Term id="exponential-backoff-jitter" lang="en">exponential backoff</Term> / `429 Retry-After` delays, and trips an auth <Term id="circuit-breaker" lang="en">circuit breaker</Term>.
+- **Gives out:** Deterministic `SyncOutcome` results (`Synced`, `LeaseBusy`, `Disabled`, `Deferred`, `Failed`) and durable `ConnectionHealth` snapshots (`Ok`, `Warn`, `Down`, `Off`).
+
+### 4.1 Strict Commit-after-Persist Deduplication
+
+Because no distributed two-phase commit spans a third-party SaaS API and your local database, advancing a `Cursor` *before* writing downstream events would permanently lose messages if the process died in between. `JisrRuntime::persist_batch` enforces one unbreakable sequence:
+
+1. Pull `(events, next_cursor, has_more)` from `cursor_k`.
+2. Filter intra-page duplicates (`BTreeSet<ExternalIdentity>`) and persistent `StateStore::is_duplicate` hits.
+3. Persist unique events via `EventSink::emit_batch(&fresh_events)`.
+4. Record seen keys via `StateStore::mark_seen`.
+5. Commit `StateStore::put_cursor(tenant, next_cursor)` **last**.
+
+<CommitAfterPersistSvg lang="en" />
+
+### 4.2 Two-Replica Lease Fencing
+
+Before pulling a single page, a worker acquires a TTL lease (`lease_ttl_secs = 30`) stamped with an atomic monotonically increasing `fencing_token: u64`. If another active worker holds the lease, the caller exits immediately (`SyncOutcome::LeaseBusy`) with zero wasted upstream API calls. If `worker-a` stalls past its 30s TTL and `worker-b` reclaims the lease with `fencing_token = 2`, any stale renewal from `worker-a` fails deterministically with `StoreError::LeaseLost`.
+
+<LeaseFencingSvg lang="en" />
+
+### 4.3 Typed Backoff & Auth Circuit-Breaker (`ConnectionHealth`)
+
+Connectors never force `JisrRuntime` to string-match HTTP error text. Every `ConnectorError` carries a typed `RetryDirective`:
+
+- **`Transient`:** Exponential backoff $\Delta_n = \min\!\left(\max(b, 1) \cdot 2^{\min(n - 1,\, 16)},\, d_{\max}\right)$ with defaults $b = 2\text{ s}$ and $d_{\max} = 300\text{ s}$, setting `ConnectionHealth::Warn`.
+- **`RateLimited { retry_after_secs }`:** Strictly honors upstream `429 Retry-After` clamped to $[1,\, 3600]$ seconds (`ConnectionHealth::Warn`).
+- **`AuthExpired` / `Fatal`:** Trips the circuit breaker directly to `ConnectionHealth::Down` (`next_retry_at_utc = None`), causing every subsequent poll and `PushHint` to return `SyncOutcome::Deferred` with **zero upstream requests** until an operator re-authorizes and calls `JisrRuntime::check_now(tenant)`.
+
+<HealthCircuitBreakerSvg lang="en" />
+
+<details>
+<summary>Worked walkthrough trace &amp; retry delay table (from `crates/jisr-runtime/examples/walkthrough.rs`)</summary>
+
+Exponential backoff progression (`base_delay_secs = 2`, `max_delay_secs = 300`):
+
+| `consecutive_failures` ($n$) | Formula | Computed delay | Health band |
+| --- | --- | --- | --- |
+| `1` | $2 \cdot 2^0$ | `2s` | `Warn` |
+| `2` | $2 \cdot 2^1$ | `4s` | `Warn` |
+| `3` | $2 \cdot 2^2$ | `8s` | `Warn` |
+| `5` | $2 \cdot 2^4$ | `32s` | `Warn` |
+| `8+` | $\min(2 \cdot 2^7, 300)$ | `256s` → `300s` (cap) | `Warn` |
+| `AuthExpired` / `Fatal` | `None` | Paused (`Deferred`) | `Down` |
+
+Running `cargo run -p jisr-runtime --example walkthrough` executes all 6 scenarios deterministically via `ManualClock`:
+1. `PushHint` fast-path wakeup for `owner:gmail-primary` (`gm-100`).
+2. `run()` adaptive fallback poll + overlapping batch dedupe (`sl-200`, `sl-201`).
+3. Lease contention: `worker-a` acquires `fencing_token = 1`, `worker-b` gets `LeaseBusy`, stalls past `30s`, `worker-b` steals `fencing_token = 2`, stale `worker-a` fails with `LeaseLost`.
+4. Crash-before-cursor recovery using `FailingPutCursorStore`: attempt 1 persists `gm-crash-1` to sink and crashes before cursor save; attempt 2 replays `hist-0` -> `emitted = 0, deduped = 1`, advancing cursor cleanly to `hist-1`.
+5. `429 Retry-After(45s)` honors exact cooldown; `AuthExpired` quarantines `org_acme:gmail-sales` to `Down` (`pulls: 1 -> 1`), then `check_now` restores `Ok`.
+
+<details>
+<summary>Self-check: What if a worker crashes AFTER `emit_batch` (Step 3) AND BEFORE `mark_seen` (Step 4)?</summary>
+
+Suppose `emit_batch` succeeds against `SqliteStore`, and the process crashes right before `mark_seen` writes to `jisr_dedupe`. On restart, `cursor` is still `cursor_k`, AND `is_duplicate` returns `false`! So `JisrRuntime` calls `EventSink::emit_batch` again with `[e1, e2]`.
+
+Because `jisr-sqlite` defines `UNIQUE (scope, connection_id, source, account, external_id)` on `jisr_events` and inserts with `INSERT OR IGNORE`, the duplicate write becomes a harmless no-op inside the sink, `mark_seen` records both keys, and `put_cursor` advances safely. *(Whereas non-idempotent HTTP webhook sinks without a unique index would see that one replay batch—an honest boundary noted below.)*
+
+</details>
+
+</details>
+
+---
+
+<span id="component-5-persistence-secret-ports"></span>
+
+## Component 5: Persistence & Secret Ports (`StateStore` / `EventSink` vs `SecretStore`, SQLite vs Postgres)
+
+- **Takes in:** Pure contract trait calls returning executor-agnostic `BoxFuture<'a, Result<T, E>>` values from `jisr-core`.
+- **Job:** Separates operational sync state (`StateStore`) and durable event delivery (`EventSink`) from sensitive credentials (`SecretStore`), following <Term id="functional-core-imperative-shell" lang="en">Functional Core / Imperative Shell</Term> without forcing async-runtime macro dependencies into `jisr-core`.
+- **Gives out:** Portable persistence backends scaling from embedded single-file SQLite (<Term id="wal-mode" lang="en">WAL mode</Term> `SqliteStore`) to multi-pod Postgres.
+- **Concrete example:** On a desktop app, `SqliteStore::open("jisr.db")` initializes `PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;` and runs versioned `schema_migrations`, allowing `Bunyan` to query `jisr_events` concurrently while `JisrRuntime` writes. Meanwhile, OAuth refresh tokens live exclusively inside `SecretStore` (OS Keychain locally, KMS/Vault in cloud)—never inside `jisr_health` or SQLite snapshots.
+
+Note a crucial detail in `jisr-sqlite`: `release_lease` sets `owner_id = NULL, expires_at_utc = 0` on `jisr_leases` rather than deleting the row! Keeping the row guarantees `fencing_token` remains strictly monotonic across clean releases and database reopens.
+
+<details>
+<summary>Exact V1 SQLite schema (`crates/jisr-sqlite/src/schema.rs`) &amp; SQLite vs Postgres scaling matrix</summary>
+
+```sql
+CREATE TABLE IF NOT EXISTS jisr_cursors (
+    scope TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    token TEXT NOT NULL,
+    updated_at_utc INTEGER NOT NULL,
+    PRIMARY KEY (scope, connection_id)
+);
+
+CREATE TABLE IF NOT EXISTS jisr_dedupe (
+    scope TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    account TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    seen_at_utc INTEGER NOT NULL,
+    PRIMARY KEY (scope, connection_id, source, account, external_id)
+);
+
+CREATE TABLE IF NOT EXISTS jisr_leases (
+    scope TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    owner_id TEXT,
+    fencing_token INTEGER NOT NULL DEFAULT 0,
+    expires_at_utc INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (scope, connection_id)
+);
+
+CREATE TABLE IF NOT EXISTS jisr_health (
+    scope TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('ok', 'warn', 'down', 'off')),
+    last_error TEXT,
+    last_synced_at_utc INTEGER,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    next_retry_at_utc INTEGER,
+    PRIMARY KEY (scope, connection_id)
+);
+
+CREATE TABLE IF NOT EXISTS jisr_events (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    account TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    thread_key TEXT,
+    sender_key TEXT,
+    occurred_at_utc INTEGER NOT NULL,
+    received_at_utc INTEGER NOT NULL,
+    kind_json TEXT NOT NULL,
+    headers_json TEXT NOT NULL,
+    body TEXT NOT NULL,
+    attachments_json TEXT NOT NULL,
+    metadata_json TEXT NOT NULL,
+    UNIQUE (scope, connection_id, source, account, external_id)
+);
+```
+
+| Dimension | `jisr-sqlite` (Live) | `jisr-postgres` (Planned) |
+| --- | --- | --- |
+| Target deployment | Local desktop, CLI, single-node daemon | Multi-replica cloud workers |
+| Concurrency | `WAL` + `busy_timeout = 5000` + `Mutex<Connection>` | MVCC + row-level `FOR UPDATE` |
+| Lease clock anchor | Local `Clock` (`SystemClock` / `ManualClock`) | Database server `NOW()` |
+| Secret storage | Separate `SecretStore` (OS Keychain / encrypted vault) | Separate encrypted KMS/Vault store |
+
+</details>
+
+---
+
+<span id="component-6-outbound-capabilities"></span>
+
+## Component 6: Outbound Capabilities (`ActionConnector` / MCP vs `IngestConnector`)
+
+- **Takes in:** Explicit user- or policy-approved `ActionRequest { tenant, idempotency_key, action, payload }` commands plus scoped `SecretStore` credentials.
+- **Job:** Enforces <Term id="outbound-capability-isolation" lang="en">Outbound Capability Isolation</Term> at compile time so background ingestion workers (`JisrRuntime`) hold zero access to side-effectful write actions or MCP tools, while every outbound execution carries a caller-supplied <Term id="idempotency-key" lang="en">`idempotency_key`</Term>.
+- **Gives out:** Auditable `ActionReceipt { external_id, completed_at_utc, metadata }` objects—or typed `ConnectorError` directives if rate-limited or unauthorized.
+- **Concrete example:** When an agent decides to post a Slack reply or create an email draft, it goes through an `ActionConnector` (`Capabilities::full()` or `{ act: true }`) with `ActionRequest { tenant, idempotency_key: "reply-thread-42-1", action: "create_draft", payload }`. If the HTTP response drops midway, retrying with `"reply-thread-42-1"` prevents sending duplicate drafts, while `JisrRuntime`'s background poll loop physically cannot call `ActionConnector::execute` because the type signature excludes it.
+
+<ReadWriteSeparationSvg lang="en" />
+
+<details>
+<summary>Rust trait comparison: `IngestConnector` vs `ActionConnector` &amp; MCP alignment</summary>
+
+```rust
+pub trait IngestConnector: Send + Sync {
+    fn manifest(&self) -> &ConnectorManifest;
+    fn pull<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        cursor: Option<&'a Cursor>,
+        secrets: &'a dyn SecretStore,
+    ) -> BoxFuture<'a, Result<SyncBatch, ConnectorError>>;
+    fn health_check<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        secrets: &'a dyn SecretStore,
+    ) -> BoxFuture<'a, Result<(), ConnectorError>>;
+}
+
+pub trait ActionConnector: Send + Sync {
+    fn manifest(&self) -> &ConnectorManifest;
+    fn execute<'a>(
+        &'a self,
+        request: &'a ActionRequest,
+        secrets: &'a dyn SecretStore,
+    ) -> BoxFuture<'a, Result<ActionReceipt, ConnectorError>>;
+}
+```
+
+External **MCP servers** map cleanly across this boundary:
+- **MCP Resources / Subscriptions** feed read-only `IngestConnector` (`Capabilities { read: true, watch: true }`, `AuthFlow::McpOAuth`).
+- **MCP Tools** bind strictly to `ActionConnector` (`Capabilities { act: true }`) behind explicit human/policy gating and `ActionRequest::idempotency_key`.
+
+</details>
+
+---
+
+## Where Naive Connector Systems Break
+
+Every sync abstraction breaks somewhere. Designing reliable connectors means naming the sharp edges openly rather than hiding them:
+
+1. **<Term id="clock-skew" lang="en">Clock skew</Term> & late arrivals:**
+   - *Upstream timestamps:* Polling by raw `since = last_sync_ts` drops messages whenever an upstream API node writes with a 3-second clock lag behind your server. Always prefer opaque monotonic provider tokens (`Cursor`), or pair a bounded overlap lookback window with `ExternalIdentity` deduplication.
+   - *Multi-node lease clocks:* Running multiple pods against a shared Postgres database must compute lease expiration using **database server time (`NOW()`)**, never mixing uncalibrated worker VM wall clocks.
+2. **Thundering herd after outages (missing jitter):**
+   - If 5,000 tenant connections fail simultaneously during an upstream outage or wake together from sleep with deterministic `2^n` backoff, they will stampede the recovering API on the exact same second. Production multi-tenant schedulers spread retry deadlines using full jitter:
+
+$$
+t_{\text{jitter}} \sim \operatorname{Uniform}\!\big(0,\; \min(b \cdot 2^{\min(n-1,\, 16)},\, d_{\max})\big)
+$$
+
+3. **<Term id="cursor-expiration" lang="en">Cursor expiration</Term> (`410 Gone` / evicted history):**
+   - Providers do not keep delta logs forever (Gmail `historyId` tokens expire after days/weeks offline). Classifying `410 Gone` as `Transient` loops forever, while classifying it as `AuthExpired` falsely halts healthy credentials. Connectors must fall back to a bounded lookback backfill (e.g., last 14–30 days), letting `ExternalIdentity` drop repeats silently.
+4. **Unbounded attachment blobs:**
+   - Pulling 25 MB email PDFs or multi-minute video notes inline into `SyncBatch` explodes memory, hits SQLite write stalls, and bloats downstream context budgets. `SignalEvent` stores only lightweight `AttachmentRef { id, filename, mime_type, size_bytes, locator }` pointers so blobs stay lazy until explicitly fetched.
+5. **Other production boundaries:**
+   - **Mutable upstream edits:** `ExternalIdentity` suppresses identical `(source, account, external_id)` deliveries; connectors tracking mutable objects (e.g., updated calendar invites) must append version suffixes (`"evt-42@v3"`).
+   - **HTTP timeout vs lease TTL:** Because `JisrRuntime` renews leases *between* pages (`sync_with_lease`), HTTP request timeouts inside `IngestConnector::pull` must be strictly shorter than `lease_ttl_secs` (for example, `10s` HTTP timeout vs `30s` lease TTL).
+
+<details>
+<summary>Worked edge-case walkthrough: recovering from Gmail `410 Gone` cursor expiration + full jitter spread</summary>
+
+1. **Cursor expiration recovery:**
+   - Stored cursor `hist-100` is 21 days old; `GET /history?startHistoryId=hist-100` returns HTTP `404`/`410`.
+   - The Gmail connector catches `404`/`410`, executes a bounded `messages.list(q="newer_than:14d")` backfill, returns `[gm-880, gm-881, ...]` with fresh `next_cursor = Some(latest_history_id)`, and sets `has_more` if paged.
+   - Any items from the last 14 days that arrived *before* the offline gap already exist in `jisr_dedupe`, so `JisrRuntime` skips them automatically and emits only missing items!
+2. **Thundering herd math check:**
+   - Suppose 1,000 connections hit failure #4 ($b = 2\text{ s}$, raw cap $2 \cdot 2^3 = 16\text{ s}$).
+   - Without jitter: all 1,000 workers reconnect at $t + 16.0\text{ s}$ (~1,000 req/s spike).
+   - With full jitter $\operatorname{Uniform}(0, 16\text{ s})$: load flattens to ~62.5 req/s evenly spread across the 16-second window.
+
+</details>
+
+---
+
+## Explore & Run the Workspace
+
+- **Read the live crates:** [`jisr-core`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-core) · [`jisr-runtime`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-runtime) · [`jisr-sqlite`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-sqlite)
+- **Run the simulation:** `cargo run -p jisr-runtime --example walkthrough`
+- **Browse all 20 concepts:** [Bilingual Technical Glossary (EN / العربية)](/jisr/glossary/)
+- **Continue downstream:** [Bunyan (*بُنيان*) Architecture Explainers →](https://aboudzein.github.io/bunyan/)

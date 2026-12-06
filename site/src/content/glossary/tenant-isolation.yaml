@@ -1,0 +1,34 @@
+en:
+  title: "Tenant Isolation (`TenantKey`)"
+  short_intuition: "Partitioning every cursor, dedupe log, worker lease, health state, secret, and emitted event by `(scope, connection_id)` from day one."
+  real_life_example: "A local user runs `TenantKey::owner(\"gmail-primary\")` while a hosted org runs `TenantKey::new(\"org_northwind\", \"slack-ops\")`; if a buggy connector accidentally emits a `SignalEvent` stamped for the wrong tenant, `JisrRuntime` halts the batch immediately with `RuntimeError::TenantMismatch`."
+  full_explanation: |
+    Bolting multi-tenancy onto a single-user connector daemon late usually causes cross-account cache leaks, shared rate-limit starvation, and painful primary-key rewrites.
+
+    `jisr-core` bakes **Tenant Isolation** into every contract from the very first type (`src/tenant.rs`):
+    - **`ScopeId`:** `"owner"` (`ScopeId::owner()`) for single-user local deployments, or organization/workspace IDs (`"org_northwind"`, `"org_acme"`) for multi-tenant SaaS.
+    - **`TenantKey { scope, connection_id }`:** Composite key leading every table primary key in `SqliteStore` (`jisr_cursors`, `jisr_dedupe`, `jisr_leases`, `jisr_health`, `jisr_events`), every `SecretStore` lookup, and every worker lease.
+    - **Runtime bleed guard:** `JisrRuntime::filter_fresh_events` checks `&event.tenant == tenant` on every single event before `EventSink::emit_batch`, rejecting mismatches with `RuntimeError::TenantMismatch`.
+
+ar:
+  title: "عزل المستأجرين والاتصالات (`TenantKey`)"
+  short_intuition: "فصل كل مؤشر وقفل وحالة صحة ومفتاح سري وحدث وارد بمفتاح مركّب `(scope, connection_id)` منذ اليوم الأول لمنع أي تداخل بين الحسابات."
+  real_life_example: "يستخدم التشغيل الشخصي `TenantKey::owner(\"gmail-primary\")` بينما تستخدم المؤسسة `TenantKey::new(\"org_northwind\", \"slack-ops\")`؛ ولو حاول موصّل إرجاع حدث ببطاقة مستأجر آخر يرفضه `JisrRuntime` فورًا بخطأ `RuntimeError::TenantMismatch`."
+  full_explanation: |
+    تأجيل إضافة عزل المستأجرين (`Multi-Tenancy`) إلى ما بعد بناء النظام يسبّب تسربًا بين الحسابات وإعادة كتابة كاملة لمفاتيح الجداول لاحقًا.
+
+    يدمج `jisr-core` العزل داخل كل عقد منذ البداية:
+    - **`ScopeId` (نطاق المالك أو المؤسسة):** يأخذ القيمة الافتراضية `"owner"` للتطبيقات المحلية الشخصية، أو معرّف المؤسسة مثل `"org_northwind"` في الخدمات السحابية.
+    - **`TenantKey { scope, connection_id }`:** مفتاح مركّب يتصدر المفتاح الأساسي (`PRIMARY KEY`) في كل جداول `SqliteStore` الخمسة، وكل استعلام في `SecretStore`، وكل عقد حجز `Lease`.
+    - **حاجز أمان وقت التشغيل:** تتحقق `JisrRuntime` من تطابق `event.tenant == *tenant` لكل حدث على حدة قبل وصوله إلى المصبّ، مانعةً أي اختلاط عرضي للبيانات.
+
+related:
+  - fencing-lease
+  - external-identity
+  - wal-mode
+  - connector-manifest
+modules:
+  - core
+  - runtime
+  - sqlite
+  - architecture

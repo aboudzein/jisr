@@ -1,0 +1,139 @@
+---
+import type { Lang } from '../../lib/glossary';
+
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = 'en' } = Astro.props;
+const isAr = lang === 'ar';
+const ariaLabel = isAr
+  ? 'مخطط المكوّنات الستة في جسر وتسليم الإشارات إلى بُنيان'
+  : 'Jisr 6-component architecture handing clean SignalEvents into Bunyan';
+const caption = isAr
+  ? 'معمارية جسر ذات المكوّنات الستة: من بطاقة الموصّل والسحب الهجين وصولًا إلى بُنيان مع عزل أفعال الكتابة الصادرة.'
+  : 'All 6 Jisr components: pure contracts (jisr-core) + runtime safeguards (jisr-runtime) + ports (jisr-sqlite) handing clean signals to Bunyan, with outbound writes isolated.';
+---
+
+<figure class="diagram-figure">
+  <div class="diagram-svg" dir="ltr">
+    <svg viewBox="0 0 760 365" role="img" aria-label={ariaLabel} xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="m-handoff-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--accent)" />
+        </marker>
+        <marker id="m-handoff-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--muted)" />
+        </marker>
+        <marker id="m-handoff-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--warn)" />
+        </marker>
+      </defs>
+
+      <!-- Top horizontal pipeline: 1 -> 2 -> 3 -> 4 -> Bunyan -->
+      <!-- Box 1: Identity & Manifest -->
+      <rect x="16" y="24" width="132" height="84" rx="8" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+      <text x="26" y="44" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--accent)">1. IDENTITY</text>
+      <text x="26" y="64" font-family="var(--font-mono)" font-size="11" font-weight="600" fill="var(--text)">TenantKey</text>
+      <text x="26" y="81" font-family="var(--font-mono)" font-size="10" fill="var(--muted)">ConnectorManifest</text>
+      <text x="26" y="96" font-family="var(--font-sans)" font-size="10" fill="var(--muted)">
+        {isAr ? 'هوية + بطاقة ربط' : 'Scope + AuthFlow'}
+      </text>
+
+      <!-- Arrow 1 -> 2 -->
+      <line x1="148" y1="66" x2="170" y2="66" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#m-handoff-accent)" />
+
+      <!-- Box 2: Transport & Cursor -->
+      <rect x="174" y="24" width="136" height="84" rx="8" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+      <text x="184" y="44" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--accent)">2. TRANSPORT</text>
+      <text x="184" y="64" font-family="var(--font-mono)" font-size="11" font-weight="600" fill="var(--text)">PushHint + Cursor</text>
+      <text x="184" y="81" font-family="var(--font-mono)" font-size="10" fill="var(--muted)">IngestConnector</text>
+      <text x="184" y="96" font-family="var(--font-sans)" font-size="10" fill="var(--muted)">
+        {isAr ? 'جرس دفع + سحب' : 'Doorbell + pull'}
+      </text>
+
+      <!-- Arrow 2 -> 3 -->
+      <line x1="310" y1="66" x2="332" y2="66" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#m-handoff-accent)" />
+
+      <!-- Box 3: Canonical Normalization -->
+      <rect x="336" y="24" width="138" height="84" rx="8" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+      <text x="346" y="44" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--accent)">3. CANONICAL</text>
+      <text x="346" y="64" font-family="var(--font-mono)" font-size="11" font-weight="600" fill="var(--text)">SignalEvent</text>
+      <text x="346" y="81" font-family="var(--font-mono)" font-size="10" fill="var(--muted)">ExternalIdentity</text>
+      <text x="346" y="96" font-family="var(--font-sans)" font-size="10" fill="var(--muted)">
+        {isAr ? 'توحيد + وقتان' : 'Bi-temporal + refs'}
+      </text>
+
+      <!-- Arrow 3 -> 4 -->
+      <line x1="474" y1="66" x2="496" y2="66" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#m-handoff-accent)" />
+
+      <!-- Box 4: Coordination & Reliability -->
+      <rect x="500" y="20" width="244" height="92" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.7" />
+      <text x="512" y="40" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--accent)">4. JISR RUNTIME</text>
+      <text x="512" y="60" font-family="var(--font-sans)" font-size="11.5" font-weight="600" fill="var(--text)">
+        {isAr ? 'تسوير العقود + منع التكرار' : 'Lease Fence + Dedupe'}
+      </text>
+      <text x="512" y="78" font-family="var(--font-sans)" font-size="10.5" fill="var(--text)">
+        {isAr ? 'المؤشر بعد الحفظ + تراجع أسّي' : 'Commit-after-Persist + Backoff'}
+      </text>
+      <text x="512" y="96" font-family="var(--font-mono)" font-size="10" fill="var(--muted)">Health: Ok | Warn | Down | Off</text>
+
+      <!-- Vertical connectors from Box 4 down to Box 5 (Ports) & Right to Bunyan -->
+      <line x1="570" y1="112" x2="570" y2="152" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#m-handoff-accent)" />
+      <line x1="690" y1="112" x2="690" y2="152" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#m-handoff-muted)" />
+
+      <!-- Box 5: Persistence & Secret Ports -->
+      <rect x="336" y="156" width="276" height="94" rx="8" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+      <text x="348" y="176" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--accent)">5. PORTS (HEXAGONAL)</text>
+      <text x="348" y="196" font-family="var(--font-mono)" font-size="11" font-weight="600" fill="var(--text)">StateStore · EventSink</text>
+      <text x="348" y="213" font-family="var(--font-sans)" font-size="10.5" fill="var(--muted)">
+        {isAr ? 'SQLite WAL محلي أو Postgres سحابي' : 'SqliteStore (WAL) or Postgres'}
+      </text>
+      <rect x="348" y="222" width="252" height="20" rx="4" fill="var(--warn-soft)" stroke="var(--warn)" stroke-width="1" />
+      <text x="356" y="236" font-family="var(--font-mono)" font-size="10" fill="var(--warn)">
+        SecretStore isolated (OAuth / API keys)
+      </text>
+
+      <!-- Downstream Handoff: Bunyan -->
+      <rect x="630" y="156" width="114" height="94" rx="8" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="1.6" />
+      <text x="642" y="176" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--ok)">BUNYAN</text>
+      <text x="642" y="196" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--text)">bunyan-ground</text>
+      <text x="642" y="211" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">ExternalKey</text>
+      <text x="642" y="228" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--text)">bunyan-wake</text>
+      <text x="642" y="242" font-family="var(--font-sans)" font-size="9.5" fill="var(--muted)">
+        {isAr ? 'أحداث بلا تكرار' : 'Clean salience'}
+      </text>
+
+      <!-- Arrow from EventSink to Bunyan -->
+      <line x1="612" y1="202" x2="626" y2="202" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#m-handoff-accent)" />
+
+      <!-- Box 6: Outbound Capabilities (Isolated on separate bottom lane) -->
+      <rect x="16" y="156" width="294" height="94" rx="8" fill="var(--warn-soft)" stroke="var(--warn)" stroke-width="1.5" />
+      <text x="28" y="176" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--warn)">6. OUTBOUND (ISOLATED)</text>
+      <text x="28" y="196" font-family="var(--font-mono)" font-size="11" font-weight="600" fill="var(--text)">ActionConnector / MCP</text>
+      <text x="28" y="213" font-family="var(--font-mono)" font-size="10" fill="var(--muted)">ActionRequest(idempotency_key)</text>
+      <text x="28" y="232" font-family="var(--font-sans)" font-size="10.5" fill="var(--text)">
+        {isAr ? 'معزول عن حلقة السحب ← يأخذ أسراره من SecretStore' : 'Never inside ingest loop -> uses SecretStore'}
+      </text>
+
+      <!-- Dotted arrow from Outbound ActionConnector to SecretStore -->
+      <path d="M 310 232 L 344 232" fill="none" stroke="var(--warn)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#m-handoff-warn)" />
+
+      <!-- Bottom Legend / Boundary Banner -->
+      <rect x="16" y="274" width="728" height="72" rx="8" fill="var(--bg)" stroke="var(--border)" stroke-width="1.2" />
+      <text x="30" y="297" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--accent)">
+        FUNCTIONAL CORE (jisr-core)
+      </text>
+      <text x="220" y="297" font-family="var(--font-sans)" font-size="11" fill="var(--text)">
+        {isAr ? 'صفر شبكة / صفر قاعدة بيانات — فقط أنواع وعقود ومنافذ BoxFuture' : 'Zero network, zero SQL, zero executor lock-in (components 1, 3, ports)'}
+      </text>
+      <text x="30" y="324" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--text)">
+        IMPERATIVE SHELL (jisr-runtime + jisr-sqlite)
+      </text>
+      <text x="330" y="324" font-family="var(--font-sans)" font-size="11" fill="var(--muted)">
+        {isAr ? 'العقود الزمنية + المزامنة + WAL (المكوّنات 2، 4، 5، 6)' : 'Tokio select loop, leases, retries, SQLite WAL (2, 4, 5, 6)'}
+      </text>
+    </svg>
+  </div>
+  <figcaption>{caption}</figcaption>
+</figure>

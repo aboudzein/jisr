@@ -1,0 +1,40 @@
+en:
+  title: "Commit-after-Persist"
+  short_intuition: "Never advance the cursor before downstream persistence finishes—so crashes replay cleanly instead of silently dropping events."
+  real_life_example: "During `sync_once`, `EventSink::emit_batch` writes 2 emails, then the process crashes before `put_cursor` runs. On restart, `JisrRuntime` re-pulls from the old cursor, spots both `ExternalIdentity` keys in `jisr_dedupe`, emits zero duplicates, and commits the new cursor."
+  full_explanation: |
+    When two independent systems interact—an upstream SaaS API and a local or downstream store—you cannot wrap both in a single distributed two-phase commit. Updating the bookmark *before* saving events risks permanent silent data loss if the process crashes in between.
+
+    `JisrRuntime::persist_batch` therefore enforces strict **Commit-after-Persist** ordering on every page:
+    1. Filter out intra-page duplicates and persistent `StateStore::is_duplicate` hits.
+    2. Deliver fresh events durably via `EventSink::emit_batch(&fresh_events)`.
+    3. Record each delivered `ExternalIdentity` via `StateStore::mark_seen`.
+    4. Advance `StateStore::put_cursor(tenant, next_cursor)` **last**.
+
+    If a crash happens after Step 2 or Step 3, restarting replays `cursor_k`, deduplicates already-persisted identities, and finishes advancing `cursor_{k+1}` with zero lost messages.
+
+ar:
+  title: "اعتماد المؤشر بعد الحفظ الدائم (Commit-after-Persist)"
+  short_intuition: "لا تقدّم علامة التقدّم (`Cursor`) قبل تأكيد حفظ الأحداث في المصبّ، حتى يعوض النظام أي انهيار بإعادة السحب بدل ضياع الرسائل بصمت."
+  real_life_example: "تنجح `emit_batch` في حفظ رسالتين ثم ينهار التطبيق قبل تنفيذ `put_cursor`. عند التشغيل التالي يعيد `JisrRuntime` السحب من المؤشر القديم، ويكتشف أن الرسالتين موجودتان في جدول `jisr_dedupe`، فلا يكرّرهما بل يثبّت المؤشر الجديد بأمان."
+  full_explanation: |
+    عند الربط بين مصدر خارجي ومخزن محلي لا يمكن جمعهما في معاملة واحدة موزعة (`2PC`). لو قدّمت المؤشر *قبل* حفظ الأحداث ثم انقطع التشغيل في الوسط، فستضيع تلك الأحداث للأبد دون أي خطأ ظاهر.
+
+    لذلك تفرض الدالة `JisrRuntime::persist_batch` ترتيب **الاعتماد بعد الحفظ (`Commit-after-Persist`)** بصرامة في كل صفحة:
+    ١. تصفية التكرار داخل الصفحة ومقابل `StateStore::is_duplicate`.
+    ٢. تسليم الأحداث الجديدة أولًا إلى المصبّ عبر `EventSink::emit_batch`.
+    ٣. توثيق الهويات المسلّمة عبر `StateStore::mark_seen`.
+    ٤. تحديث المؤشر عبر `StateStore::put_cursor` في **الخطوة الأخيرة** فقط.
+
+    بهذا الترتيب يصبح كل انهيار لحظي قبل الخطوة الرابعة قابلًا للاسترجاع التلقائي من غير فقدان رسالة واحدة.
+
+related:
+  - cursor-watermark
+  - at-least-once-vs-effectively-once
+  - external-identity
+  - wal-mode
+modules:
+  - core
+  - runtime
+  - sqlite
+  - architecture

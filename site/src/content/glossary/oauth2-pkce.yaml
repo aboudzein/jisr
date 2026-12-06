@@ -1,0 +1,34 @@
+en:
+  title: "OAuth 2.0 PKCE"
+  short_intuition: "A secure browser login flow where native apps prove identity with a one-time cryptographic verifier instead of shipping a hardcoded client secret."
+  real_life_example: "A local CLI or desktop app declaring `AuthFlow::OAuth2Pkce` generates a random `code_verifier`, opens the browser for user consent, swaps the auth code + verifier for tokens, and stores the refresh token inside `SecretStore`—never inside `StateStore`."
+  full_explanation: |
+    Native desktop apps, CLIs, and public clients cannot hide a static OAuth `client_secret` inside distributed binaries—anyone inspecting the binary could extract it and intercept authorization codes.
+
+    **OAuth 2.0 PKCE** (*Proof Key for Code Exchange*, RFC 7636) solves this by binding every authorization request to an ephemeral per-login secret:
+    1. Before opening the browser, the client creates a high-entropy random `code_verifier` and sends its SHA-256 hash (`code_challenge`) to the authorization endpoint.
+    2. After the user grants consent, the token exchange proves possession of the original `code_verifier` before the provider issues access/refresh tokens.
+
+    In `jisr-core`, `ConnectorManifest` declares `AuthFlow::OAuth2Pkce` (alongside `McpOAuth`, `QrCode`, `ApiKey`, and `LocalPermission`). Resulting tokens live strictly behind the isolated `SecretStore` port—kept separate from `StateStore` so diagnostics, logs, and SQLite sync snapshots never leak credentials.
+
+ar:
+  title: "مصادقة OAuth 2.0 مع PKCE"
+  short_intuition: "مسار تسجيل دخول آمن عبر المتصفح تثبت فيه التطبيقات المحلية هويتها برمز مؤقت لكل جلسة بدل تخزين سرّ ثابت مكشوف داخل البرنامج."
+  real_life_example: "عندما يعلن الموصّل `AuthFlow::OAuth2Pkce`، يولّد رمزًا عشوائيًا مؤقتًا (`code_verifier`) يرافق فتح المتصفح، ثم يحفظ رمز التحديث الناتج داخل `SecretStore` المعزولة لا داخل قاعدة `StateStore`."
+  full_explanation: |
+    التطبيقات المثبّتة على جهاز المستخدم وأدوات سطر الأوامر لا تستطيع إخفاء سرّ عميل ثابت (`client_secret`) داخل الشيفرة التنفيذية لأن أي شخص يستطيع استخراجه.
+
+    تعالج آلية **`OAuth 2.0 PKCE`** (مفتاح إثبات لتبادل الرمز، المعيار `RFC 7636`) هذا الثغرة عبر ربط كل محاولة ربط بسرّ مؤقت جديد:
+    ١. قبل فتح المتصفح ينشئ التطبيق قيمة عشوائية اسمها `code_verifier` ويرسل بصمتها (`code_challenge`) مع طلب الموافقة.
+    ٢. بعد موافقة المستخدم يثبت التطبيق امتلاك القيمة الأصلية عند استبدال الرمز للحصول على `access_token` و`refresh_token`.
+
+    يحدّد `ConnectorManifest` هذا المسار عبر `AuthFlow::OAuth2Pkce` (إلى جانب `McpOAuth` و`QrCode` و`ApiKey` و`LocalPermission`)، ثم تُحفظ الأسرار في منفذ `SecretStore` منفصل تمامًا عن جداول المؤشرات والحالة في `StateStore`.
+
+related:
+  - connector-manifest
+  - circuit-breaker
+  - outbound-capability-isolation
+  - tenant-isolation
+modules:
+  - core
+  - architecture

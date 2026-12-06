@@ -1,0 +1,201 @@
+---
+import Base from '../../layouts/Base.astro';
+import LangSwitch from '../../components/LangSwitch.astro';
+import { SITE, withBase } from '../../consts';
+import { SITE_ORIGIN } from '../../lib/glossary';
+
+const liveCrates = [
+  {
+    crateName: 'jisr-core',
+    status: 'مباشر',
+    description:
+      'عقود صافية بدون شبكة أو قاعدة بيانات: مفاتيح العزل TenantKey، بطاقة التعريف ConnectorManifest، الإشارة الموحّدة SignalEvent، الهوية الخارجية ExternalIdentity، المؤشرات، عقود الحجز، وحالات الصحة.',
+    repoPath: 'crates/jisr-core',
+    docsPath: 'crates/jisr-core/docs/CONCEPTS.md',
+    sectionAnchor: '#component-1',
+  },
+  {
+    crateName: 'jisr-runtime',
+    status: 'مباشر',
+    description:
+      'محرك المزامنة غير المتزامن فوق Tokio: السحب الهجين بإشعارات الدفع والمؤشرات، تسوير العقود برقم حقبة، حفظ الأحداث قبل المؤشر لمنع التكرار، التراجع الأسّي، قاطع دائرة المصادقة، ومحاكاة عملية كاملة.',
+    repoPath: 'crates/jisr-runtime',
+    docsPath: 'crates/jisr-runtime/docs/CONCEPTS.md',
+    walkthroughPath: 'crates/jisr-runtime/examples/walkthrough.rs',
+    sectionAnchor: '#component-4',
+  },
+  {
+    crateName: 'jisr-sqlite',
+    status: 'مباشر',
+    description:
+      'محوّل التخزين المدمج بـ SQLite (عبر rusqlite): وضع WAL للقراءة المتوازية، هجرات مرقّمة schema_migrations، أجيال عقود دائمة، وعزل المستأجرين بـ (scope, connection_id).',
+    repoPath: 'crates/jisr-sqlite',
+    docsPath: 'crates/jisr-sqlite/docs/ADR-003-sqlite-backend.md',
+    sectionAnchor: '#component-5',
+  },
+];
+
+const plannedCrates = [
+  {
+    crateName: 'jisr-postgres',
+    description:
+      'خلفية Postgres متعددة المستأجرين تنفّذ StateStore وSecretStore وEventSink مع تثبيت ساعات العقود على ساعة الخادم.',
+  },
+  {
+    crateName: 'jisr-mcp',
+    description:
+      'جسر بروتوكول MCP عبر مصادقة McpOAuth لربط الخوادم الخارجية بسيل SignalEvent وأفعال ActionConnector المعزولة.',
+  },
+  {
+    crateName: 'jisr-gmail',
+    description:
+      'موصل Gmail عبر History API: إشعارات فورية وسحب تدريجي مع مصادقة OAuth2Pkce ومعالجة انتهاء المؤشر.',
+  },
+  {
+    crateName: 'jisr-slack',
+    description:
+      'موصل Slack يجمع Events API وسحب تاريخ المحادثات مع ربط السلاسل عبر thread_key.',
+  },
+  {
+    crateName: 'jisr-whatsapp',
+    description:
+      'جسر WhatsApp بربط رمز QR وإشارات خفيفة للمرفقات AttachmentRef دون تنزيل عشوائي للوسائط.',
+  },
+  {
+    crateName: 'jisr-macos',
+    description:
+      'جسر محلي لتطبيقات macOS (البريد والرسائل والتقويم والملاحظات) باستخدام أذونات الخصوصية المحلية LocalPermission.',
+  },
+  {
+    crateName: 'jisr-bunyan',
+    description:
+      'مصبّ EventSink مباشر ينقل SignalEvent وExternalIdentity تلقائيًا إلى bunyan-wake وbunyan-ground (ExternalKey).',
+  },
+];
+
+const enUrl = `${SITE_ORIGIN}${withBase('/')}`;
+const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
+---
+
+<Base
+  title="جسر (Jisr)"
+  description={SITE.arabicDescription}
+  lang="ar"
+  alternates={{ en: enUrl, ar: arUrl }}
+>
+  <section class="intro">
+    <div class="intro-top">
+      <h1>
+        <span>جسر</span>
+        <span class="arabic-heading" lang="en" dir="ltr">Jisr</span>
+      </h1>
+      <LangSwitch lang="ar" enHref={withBase('/')} arHref={withBase('/ar/')} />
+    </div>
+    <div class="epigraph">
+      <p class="epigraph-ar" lang="ar" dir="rtl">
+        الجِسر: ما يُوصَل به بين ضفّتين فيُعبر على ثِقة إلى البُنيان
+      </p>
+      <p class="epigraph-en" lang="ar" dir="rtl">
+        <em>جسر (Jisr)</em> — المعبر الموثوق والشقيق المختص بالإدخال والإخراج لمشروع{' '}
+        <a href={SITE.bunyan}>بُنيان (Bunyan)</a>، ينقل الإشارات من التطبيقات الخارجية بنظافة وانتظام إلى بنية الوكلاء.
+      </p>
+    </div>
+    <p>
+      <strong>جسر</strong> هو مشروع Rust 2024 مفتوح المصدر لبناء عقود الموصّلات المعيارية ومحرك السحب الهجين
+      (<span dir="ltr">Hybrid Push-Hint + Cursor-Pull</span>). تفصل كل حزمة بين القواعد الصافية، وتنسيق وقت التشغيل،
+      ومحوّلات التخزين، لتتعلم هندسة استيعاب الإشارات من المبادئ الأولى وتسلّم أحداثًا نظيفة دون تكرار إلى{' '}
+      <a href={SITE.bunyan}>بُنيان</a>.
+    </p>
+    <p class="muted">
+      <a href={withBase('/ar/architecture/')}>اقرأ الشرح المعماري للمكوّنات الستة ←</a> ·{' '}
+      <a href={withBase('/architecture/')} lang="en" dir="ltr">English edition →</a> ·{' '}
+      <a href={withBase('/ar/glossary/')}>المعجم التقني (20 مصطلحًا)</a> ·{' '}
+      <a href={SITE.github}>المستودع على GitHub</a>
+    </p>
+  </section>
+
+  <section>
+    <h2 class="section-title">الدليل البصري الشامل</h2>
+    <ul class="module-list">
+      <li class="module-card">
+        <div class="module-card-head">
+          <span class="module-name">المعمارية ذات المكوّنات الستة في جسر</span>
+          <span class="badge">عربي &amp; EN</span>
+        </div>
+        <p class="module-desc">
+          يبدأ بمثال واقعي كامل — رسائل عاجلة أثناء نوم الحاسوب 6 ساعات وتنافس عاملين على القفل — ثم يشرح كل مكوّن
+          بأسلوب واضح (المدخلات ← الوظيفة ← المخرجات) مع 6 رسوم معمارية مدمجة وحدود الفشل الواقعية.
+        </p>
+        <div class="module-links">
+          <a href={withBase('/ar/architecture/')}>اقرأ الشرح بالعربية ←</a>
+          <a href={withBase('/architecture/')} lang="en" dir="ltr">Read English explainer →</a>
+          <a href={withBase('/ar/glossary/')}>المعجم التقني</a>
+        </div>
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <h2 class="section-title">الحزم الحيّة الآن</h2>
+    <ul class="module-list">
+      {
+        liveCrates.map((mod) => (
+          <li class="module-card">
+            <div class="module-card-head">
+              <span class="module-name" dir="ltr">{mod.crateName}</span>
+              <span class="badge">{mod.status}</span>
+            </div>
+            <p class="module-desc">{mod.description}</p>
+            <div class="module-links">
+              <a href={withBase(`/ar/architecture/${mod.sectionAnchor}`)}>القسم المعماري ←</a>
+              <a href={`${SITE.github}/tree/main/${mod.repoPath}`}>الشيفرة المصدرية</a>
+              <a href={`${SITE.github}/blob/main/${mod.docsPath}`}>مستند المفاهيم / ADR</a>
+              {mod.walkthroughPath && (
+                <a href={`${SITE.github}/blob/main/${mod.walkthroughPath}`}>المحاكاة العملية</a>
+              )}
+            </div>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section>
+    <h2 class="section-title">الحزم المخطّطة القادمة</h2>
+    <ul class="module-list">
+      {
+        plannedCrates.map((mod) => (
+          <li class="module-card">
+            <div class="module-card-head">
+              <span class="module-name" dir="ltr">{mod.crateName}</span>
+              <span class="badge badge-planned">مخطّط</span>
+            </div>
+            <p class="module-desc muted">{mod.description}</p>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section>
+    <h2 class="section-title">كيف تقرأ أي حزمة في جسر؟</h2>
+    <ol class="reading-steps">
+      <li>
+        ابدأ من <a href={withBase('/ar/architecture/')}>الشرح المعماري البصري</a> وضع المؤشر أو اضغط على أي مصطلح منقّط
+        لفهم الفكرة فورًا.
+      </li>
+      <li>
+        تصفّح ملف <code>crates/&lt;name&gt;/docs/CONCEPTS.md</code> وملفات <code>ADR-*.md</code> لمعرفة المبادلات
+        الهندسية وحدود الأمان.
+      </li>
+      <li>
+        اتبع جولة القراءة المرقّمة داخل <code>crates/&lt;name&gt;/src/lib.rs</code> من العقود الأولية حتى المحرك
+        والمخزن.
+      </li>
+      <li>
+        شغّل المحاكاة <code dir="ltr">cargo run -p jisr-runtime --example walkthrough</code> وتتبع كل انتقال للقفل
+        واسترداد الانهيار على الطرفية.
+      </li>
+    </ol>
+  </section>
+</Base>

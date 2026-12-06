@@ -1,0 +1,25 @@
+en:
+  title: "Idempotency Key"
+  short_intuition: "A caller-generated token attached to an outbound action so safe retries never send the same message or create the same ticket twice."
+  real_life_example: "If an agent sends an email reply with `ActionRequest { idempotency_key: \"reply-thread-42-step-1\" }` and the HTTP response times out, retrying with the exact same key returns the original receipt instead of emailing the customer twice."
+  full_explanation: |
+    While inbound ingestion deduplicates using provider-assigned `ExternalIdentity`, outbound side effects (`send_message`, `create_draft`, `post_reply`) originate on our side—often before the remote server assigns an `external_id`. If a network timeout happens after the provider executed the write, an unkeyed retry causes duplicate emails or double charges.
+
+    Every outbound `ActionRequest` in `jisr-core` therefore requires a caller-supplied `idempotency_key: String` alongside `tenant`, `action`, and `payload`. `ActionConnector::execute(request, secrets)` forwards or enforces that key against the upstream provider (or an outbound action ledger) so repeated attempts return the same `ActionReceipt` without repeating the side effect.
+
+ar:
+  title: "مفتاح منع التكرار للأفعال الصادرة (Idempotency Key)"
+  short_intuition: "معرّف فريد يولّده الطالب ويرفقه مع كل أمر كتابة صادر، كي لا تؤدي إعادة المحاولة بعد انقطاع الشبكة إلى إرسال الرسالة مرتين."
+  real_life_example: "عند إرسال ردّ عبر `ActionRequest` يحمل `idempotency_key = \"reply-thread-42-step-1\"` وانقطاع الاستجابة بالمهلة (`timeout`)، تُرجع إعادة الإرسال بالمفتاح نفسه الإيصال الأصلي (`ActionReceipt`) دون إرسال بريد ثانٍ."
+  full_explanation: |
+    في السحب الوارد نمنع التكرار بهوية المصدر `ExternalIdentity`، أمّا في الأفعال الصادرة (`send_message` أو `create_draft` أو تعديل تذكرة) فالمبادرة تبدأ من جهتنا قبل وجود معرّف خارجي ثابت. وإذا انقطعت الشبكة بعد تنفيذ الخادم البعيد للطلب وقبل وصول الرد إلينا، ستكرّر إعادة المحاولة الأثر الخارجي ما لم يُربط بمفتاح ثابت.
+
+    لذلك تلزم بنية `ActionRequest` في `jisr-core` وجود حقل `idempotency_key: String` إلى جانب `tenant` و`action` و`payload`. يمرّر موصّل الكتابة `ActionConnector::execute` هذا المفتاح إلى الجهة الخارجية أو يتحقق منه في سجلّ التنفيذ لضمان عدم تكرار الأثر مهما تكررت المحاولة.
+
+related:
+  - outbound-capability-isolation
+  - at-least-once-vs-effectively-once
+  - external-identity
+modules:
+  - core
+  - architecture

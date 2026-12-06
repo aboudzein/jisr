@@ -1,0 +1,31 @@
+en:
+  title: "Cursor Expiration"
+  short_intuition: "When an upstream provider garbage-collects an old sync token after a long offline gap—requiring a bounded resync + dedupe instead of crashing forever."
+  real_life_example: "Gmail expires `historyId` tokens after roughly a week (returning HTTP `404`/`410 Gone`). If a laptop stays offline for a month, a naive connector either crashes indefinitely or emits duplicates; a proper recovery falls back to a bounded date-window backfill while `ExternalIdentity` filters repeats."
+  full_explanation: |
+    Most SaaS change feeds (`historyId` in Gmail, cursor tokens in Slack/calendar APIs) do not retain delta logs forever. If a connection is paused or a device stays offline past the provider's retention window, presenting the stale `Cursor` returns `410 Gone` or `historyId too old`.
+
+    Handling **Cursor Expiration** safely requires two halves:
+    1. **Typed connector recovery:** Either reset to a bounded lookback backfill inside `IngestConnector::pull` (for example last 14–30 days) or surface an explicit recovery signal rather than classifying a stale cursor as `AuthExpired` (which would falsely trip the auth circuit breaker) or looping silently with `Transient`.
+    2. **Idempotent replay protection:** Because a bounded backfill overlaps previously delivered recent items, `StateStore::is_duplicate` and the `UNIQUE` index on `ExternalIdentity` suppress already-ingested messages so downstream `Bunyan` never sees duplicates.
+
+ar:
+  title: "انتهاء صلاحية المؤشر (Cursor Expiration)"
+  short_intuition: "انقضاء عمر رمز المزامنة لدى المزوّد الخارجي بعد انقطاع طويل، مما يستدعي استعادة بنطاق زمني محدود مع منع التكرار بدل تعطل الموصّل للأبد."
+  real_life_example: "قد تنتهي صلاحية `historyId` في Gmail بعد انقطاع شهر كامل وترد الواجهة بخطأ `404`/`410`. بدل الدوران في خطأ دائم، يرجع الموصّل لسحب نافذة تاريخية محدودة بينما تحذف `ExternalIdentity` كل الرسائل المكرّرة."
+  full_explanation: |
+    لا يحتفظ المزوّدون الخارجيون بسجلات التغييرات التدريجية إلى ما لا نهاية. إذا توقف الاتصال لأسابيع ثم حاولت السحب بالرمز القديم `Cursor.token`، يرد الخادم غالبًا برمز انتهاء مثل `410 Gone` لأن السجل الوسيط حُذف.
+
+    التعامل السليم مع **انتهاء صلاحية المؤشر (`Cursor Expiration`)** يقوم على ركيزتين:
+    ١. **استعادة منضبطة غير عشوائية:** تجنّب تصنيف انتهاء المؤشر كخطأ `AuthExpired` أو `Transient` متكرر بلا نهاية؛ بدلاً من ذلك يُفتح سحب تعويضي محدود الزمن (`bounded lookback`) يبدأ منه `Cursor` جديد.
+    ٢. **حماية من التكرار أثناء التعويض:** لأن النافذة التعويضية تتقاطع مع رسائل وصلت سابقًا، يتولى `StateStore::is_duplicate` وقيد `ExternalIdentity` حجب أي رسالة محفوظة مسبقًا فتصل العناصر الناقصة فقط.
+
+related:
+  - cursor-watermark
+  - cdc
+  - at-least-once-vs-effectively-once
+  - external-identity
+modules:
+  - core
+  - runtime
+  - architecture

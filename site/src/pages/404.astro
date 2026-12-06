@@ -1,0 +1,15 @@
+---
+import Base from '../layouts/Base.astro';
+import { withBase } from '../consts';
+---
+
+<Base title="Not found">
+  <section class="intro">
+    <h1>Page not found</h1>
+    <p class="muted">That path does not exist in the Jisr workspace.</p>
+    <p>
+      <a href={withBase('/')}>← Back to Jisr overview (EN)</a> ·{' '}
+      <a href={withBase('/ar/')} lang="ar" dir="rtl">العودة للرئيسية (العربية) ←</a>
+    </p>
+  </section>
+</Base>

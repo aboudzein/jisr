@@ -1,0 +1,36 @@
+en:
+  title: "Exponential Backoff & Jitter"
+  short_intuition: "Doubling retry wait times after transient failures—plus adding random spread so thousands of workers don't stampede a recovering API at once."
+  real_life_example: "When an upstream server blips `503`, `compute_retry_delay` waits `2s`, then `4s`, `8s`, `16s` up to `300s` (or honors `429 Retry-After` strictly)—and production multi-tenant schedulers add randomized jitter to prevent synchronized thundering herds."
+  full_explanation: |
+    Retrying immediately in a tight loop after a `5xx` error turns a brief upstream hiccup into a self-inflicted denial-of-service attack. **Exponential Backoff** spaces out retries exponentially per consecutive failure (`base_delay * 2^(failures - 1)` capped at `max_delay_secs`), giving saturated backends room to recover.
+
+    In `jisr-runtime/src/backoff.rs`, `compute_retry_delay` classifies `RetryDirective` cleanly:
+    - `RetryDirective::Transient` -> exponential delay `2s -> 4s -> 8s ...` capped at `max_delay_secs = 300`.
+    - `RetryDirective::RateLimited { retry_after_secs }` -> honors the provider's exact `429 Retry-After` cooldown (clamped to `[1, max_retry_after_secs = 3600]`).
+    - `RetryDirective::AuthExpired` / `Fatal` -> `None` (no automated retries; opens the circuit breaker).
+
+    When many tenants wake simultaneously after an outage or laptop resume, adding **randomized jitter** spreads scheduled retries evenly across the cooldown window instead of triggering a synchronized thundering herd.
+
+ar:
+  title: "التراجع الأسّي والتشتيت العشوائي (Exponential Backoff & Jitter)"
+  short_intuition: "مضاعفة زمن الانتظار تدريجيًا بعد كل خطأ عابر، مع إضافة تشتيت عشوائي كي لا تهاجم آلاف الاتصالات الخادمَ العائد للعمل في الثانية نفسها."
+  real_life_example: "عند رجوع خطأ `503`، تحسب `compute_retry_delay` الانتظار `2s` ثم `4s` ثم `8s` حتى سقف `300s` (أو تحترم مهلة `429 Retry-After` حرفيًا) مع إمكانية إضافة عشوائية (`Jitter`) لتفريق طوابير المستأجرين."
+  full_explanation: |
+    إعادة المحاولة الفورية المتواصلة عند تعثّر الخادم تحوّل عطلًا عابرًا إلى هجوم حجب خدمة ذاتي. **التراجع الأسّي (`Exponential Backoff`: مضاعفة وقت الانتظار بعد كل فشل)** يمنح الخدمة الخارجية متنفسًا لتستقر.
+
+    في `jisr-runtime` تتعامل الدالة `compute_retry_delay` مع تصنيف الخطأ `RetryDirective` بوضوح:
+    - `Transient`: تأخير متضاعف `2s ← 4s ← 8s ...` بسقف `300` ثانية.
+    - `RateLimited { retry_after_secs }`: التزام كامل بمهلة `429 Retry-After` بين ثانية واحدة وسقف `3600` ثانية.
+    - `AuthExpired` و`Fatal`: تُرجع `None` لتوقف المحاولات الآلية وتفتح قاطع الدائرة.
+
+    وعندما يتشارك مئات المستأجرين توقيت العودة نفسه بعد انقطاع عام، يمنع **التشتيت العشوائي (`Jitter`)** تدافعًا جماعيًا (`Thundering Herd`) بتوزيع الطلبات على كامل نافذة الانتظار.
+
+related:
+  - circuit-breaker
+  - push-hint-cursor-pull
+  - clock-skew
+modules:
+  - core
+  - runtime
+  - architecture

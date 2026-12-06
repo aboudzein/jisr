@@ -1,0 +1,124 @@
+---
+import Base from '../../../layouts/Base.astro';
+import LangSwitch from '../../../components/LangSwitch.astro';
+import { withBase } from '../../../consts';
+import {
+  getSortedGlossary,
+  MODULE_META,
+  renderInlineFormatting,
+  renderProseParagraphs,
+  SITE_ORIGIN,
+  type GlossaryEntry,
+} from '../../../lib/glossary';
+
+export async function getStaticPaths() {
+  const entries = await getSortedGlossary();
+  const byId = Object.fromEntries(entries.map((entry) => [entry.id, entry]));
+
+  return entries.map((entry) => ({
+    params: { slug: entry.id },
+    props: { entry, byId },
+  }));
+}
+
+interface Props {
+  entry: GlossaryEntry;
+  byId: Record<string, GlossaryEntry>;
+}
+
+const { entry, byId } = Astro.props;
+const paragraphs = renderProseParagraphs(entry.data.ar.full_explanation);
+const relatedEntries = entry.data.related
+  .map((id) => byId[id])
+  .filter((item): item is GlossaryEntry => Boolean(item));
+
+const enUrl = `${SITE_ORIGIN}${withBase(`/glossary/${entry.id}/`)}`;
+const arUrl = `${SITE_ORIGIN}${withBase(`/ar/glossary/${entry.id}/`)}`;
+---
+
+<Base
+  title={`${entry.data.ar.title} · المعجم التقني`}
+  description={entry.data.ar.short_intuition}
+  lang="ar"
+  type="article"
+  alternates={{ en: enUrl, ar: arUrl }}
+>
+  <article class="post glossary-detail">
+    <div class="glossary-breadcrumb-row">
+      <a class="glossary-back" href={withBase('/ar/glossary/')}>← كل مصطلحات المعجم</a>
+      <LangSwitch
+        lang="ar"
+        enHref={withBase(`/glossary/${entry.id}/`)}
+        arHref={withBase(`/ar/glossary/${entry.id}/`)}
+      />
+    </div>
+
+    <header class="post-header">
+      <h1>{entry.data.ar.title}</h1>
+      <p class="glossary-counterpart-line" lang="en" dir="ltr">
+        {entry.data.en.title}
+      </p>
+      <p class="post-meta">
+        <code dir="ltr">{entry.id}</code>
+        <span> · </span>
+        <a href={withBase('/glossary.json')} dir="ltr">glossary.json</a>
+      </p>
+    </header>
+
+    <div class="callout callout-intuition">
+      <h2>الفكرة المباشرة</h2>
+      <p set:html={renderInlineFormatting(entry.data.ar.short_intuition)} />
+    </div>
+
+    <div class="callout callout-example">
+      <h2>مثال واقعي</h2>
+      <p set:html={renderInlineFormatting(entry.data.ar.real_life_example)} />
+    </div>
+
+    <section class="prose glossary-body">
+      <h2>الشرح الكامل</h2>
+      {paragraphs.map((html) => <p set:html={html} />)}
+    </section>
+
+    {
+      relatedEntries.length > 0 && (
+        <section class="glossary-section">
+          <h2 class="section-title">مصطلحات ذات صلة</h2>
+          <ul class="glossary-chip-list">
+            {relatedEntries.map((rel) => (
+              <li>
+                <a class="glossary-chip" href={withBase(`/ar/glossary/${rel.id}/`)}>
+                  {rel.data.ar.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )
+    }
+
+    <section class="glossary-section">
+      <h2 class="section-title">تظهر في</h2>
+      <ul class="glossary-chip-list">
+        {
+          entry.data.modules.map((mod) => {
+            const meta = MODULE_META[mod];
+            const href = meta?.arPath ?? meta?.enPath ?? withBase('/ar/architecture/');
+            return (
+              <li>
+                <a class="glossary-chip" href={href}>
+                  {meta?.arName ? (
+                    <span>{meta.arName}</span>
+                  ) : (
+                    <span dir="ltr">{meta?.crateName ?? mod}</span>
+                  )}{' '}
+                  ←
+                </a>
+              </li>
+            );
+          })
+        }
+      </ul>
+    </section>
+  </article>
+</Base>

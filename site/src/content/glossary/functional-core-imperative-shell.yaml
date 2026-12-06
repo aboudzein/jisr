@@ -1,0 +1,34 @@
+en:
+  title: "Functional Core / Imperative Shell"
+  short_intuition: "Keep data types, validation rules, and trait contracts 100% pure with zero I/O, pushing timers, HTTP calls, and SQL writes to the outer shell."
+  real_life_example: "`jisr-core` has zero `tokio`, `rusqlite`, or network crates—only `serde`, `serde_json`, and `thiserror`—so downstream crates like `bunyan` can share `SignalEvent` and `ExternalIdentity` without pulling any async runtime or SQL engine."
+  full_explanation: |
+    Connector libraries quickly turn unmaintainable when domain schemas, retry rules, database queries, and HTTP clients live in one tangled module: testing simple invariants requires spinning up mock servers and databases.
+
+    Jisr enforces a strict compiler-checked **Functional Core / Imperative Shell** split across workspace crates:
+    - **Pure core (`jisr-core`):** Value types (`TenantKey`, `ConnectorManifest`, `SignalEvent`, `Cursor`, `Lease`, `ConnectionHealth`, `RetryDirective`), validation (`validate()`), UTC calendar math (`Timestamp`), and runtime-agnostic `BoxFuture` port traits (`IngestConnector`, `ActionConnector`, `StateStore`, `SecretStore`, `EventSink`). Zero network, disk, or executor crates.
+    - **Imperative shell (`jisr-runtime`):** Owns `tokio::select!`, lease lifecycles, backoff timers, pagination loops, and commit-after-persist ordering.
+    - **I/O adapters (`jisr-sqlite`, future Postgres/provider crates):** Plug cleanly into the core trait ports without leaking storage or HTTP details back into domain contracts.
+
+ar:
+  title: "النواة الوظيفية الصافية والقشرة التنفيذية (Functional Core / Imperative Shell)"
+  short_intuition: "عزل عقود البيانات وقواعد التحقق عن أي شبكة أو قاعدة بيانات أو مؤقتات، ووضع كل عمليات الإدخال والإخراج في القشرة الخارجية فقط."
+  real_life_example: "تعتمد حزمة `jisr-core` على `serde` و`thiserror` فقط بلا `tokio` أو `rusqlite` أو أي عميل HTTP، مما يجعل استيرادها من مكتبات صافية مثل `bunyan` فوريًا وخفيفًا بلا تبعيات تشغيل ثقيلة."
+  full_explanation: |
+    تتعقد مكتبات الموصّلات بسرعة عندما تختلط هياكل البيانات باستعلامات SQL ومؤقتات الشبكة؛ عندها يصبح اختبار أبسط قاعدة عمل بحاجة إلى خوادم وهمية وقواعد بيانات.
+
+    يفصل جسر هذا التعقيد على مستوى المصرّف (`compiler boundary`) عبر نمط **النواة الوظيفية الصافية والقشرة التنفيذية (`Functional Core / Imperative Shell`)**:
+    - **النواة الصافية (`jisr-core`):** العقود والقواعد (`TenantKey`, `SignalEvent`, `Cursor`, `Lease`, `ConnectorManifest`) وواجهات المنافذ (`BoxFuture` دون احتكار `tokio` أو `smol`). صفر شبكة، صفر ملفات.
+    - **القشرة التنفيذية (`jisr-runtime`):** حلقة `tokio::select!`، والعقود الزمنية، والتراجع الأسّي، وترتيب الاعتماد بعد الحفظ.
+    - **محوّلات التخزين والمزوّدات (`jisr-sqlite` وما بعدها):** تنفّذ المنافذ السداسية (`hexagonal ports`) من دون تسريب تفاصيل القاعدة أو HTTP إلى النواة.
+
+related:
+  - signal-event
+  - connector-manifest
+  - wal-mode
+  - outbound-capability-isolation
+modules:
+  - core
+  - runtime
+  - sqlite
+  - architecture

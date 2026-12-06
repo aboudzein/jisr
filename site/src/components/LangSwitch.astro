@@ -1,0 +1,22 @@
+---
+import type { Lang } from '../lib/glossary';
+
+interface Props {
+  lang: Lang;
+  enHref: string;
+  arHref: string;
+}
+
+const { lang, enHref, arHref } = Astro.props;
+const navLabel = lang === 'ar' ? 'اللغة' : 'Language';
+---
+
+<nav class="lang-switch" aria-label={navLabel}>
+  <a href={enHref} lang="en" dir="ltr" aria-current={lang === 'en' ? 'page' : undefined}>
+    EN
+  </a>
+  <span class="lang-sep" aria-hidden="true">|</span>
+  <a href={arHref} lang="ar" dir="rtl" aria-current={lang === 'ar' ? 'page' : undefined}>
+    العربية
+  </a>
+</nav>

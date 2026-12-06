@@ -1,0 +1,32 @@
+en:
+  title: "At-Least-Once vs Effectively-Once"
+  short_intuition: "Upstream delivery and worker retries happen at least once, while durable deduplication ensures downstream sinks observe each event effectively once."
+  real_life_example: "An overlapping Gmail lookback window replays `gm-101` twice; `JisrRuntime` filters the duplicate via `StateStore::is_duplicate`, and `SqliteStore` backs it with a `UNIQUE` index on `jisr_events`, so `Bunyan` sees `gm-101` exactly once."
+  full_explanation: |
+    True end-to-end "exactly-once" network transmission across separate third-party APIs is impossible because packets drop and processes crash after sending or receiving. Reliable pipelines instead compose **at-least-once transport** with **idempotent storage** to yield **effectively-once semantics** at the sink.
+
+    In Jisr, upstream pulls and crash recoveries intentionally allow at-least-once replay (`cursor_k` stays pinned until persistence succeeds). Two defense layers turn that replay into effectively-once delivery:
+    - **Runtime filter:** `JisrRuntime::filter_fresh_events` checks a within-batch `BTreeSet` plus `StateStore::is_duplicate(tenant, &identity)` before calling `EventSink::emit_batch`.
+    - **Sink uniqueness:** Durable sinks like `SqliteStore` enforce `UNIQUE (scope, connection_id, source, account, external_id)` with `INSERT OR IGNORE`, guaranteeing zero duplicate rows even if a crash occurs between `emit_batch` and `mark_seen`.
+
+ar:
+  title: "التسليم مرة على الأقل مقابل الأثر لمرة واحدة (At-Least-Once vs Effectively-Once)"
+  short_intuition: "النقل وإعادة المحاولة قد يكرران وصول الرسالة مرة على الأقل، بينما يمنع الحفظ الموثّق والتفرّد تكرار الأثر فتبدو في المصبّ كأنها وصلت مرة واحدة فقط."
+  real_life_example: "تعيد نافذة السحب المتداخلة في Gmail إرسال الرسالة `gm-101` مرتين؛ فيحجبها `JisrRuntime` عبر `is_duplicate`، ويثبّتها `SqliteStore` بقيد `UNIQUE` على جدول `jisr_events`، فلا يراها `Bunyan` إلا مرة واحدة."
+  full_explanation: |
+    ضمان وصول حزم الشبكة «مرة واحدة بالضبط» (`Exactly-Once`) عبر خدمات خارجية مستقلة مستحيل نظريًا لاحتمال انقطاع الاتصال بعد الإرسال وقبل الاستلام. لذلك تجمع الأنظمة المتينة بين **نقل مرة على الأقل (`At-Least-Once`)** و**مصبّ لا يتأثر بالتكرار (`Idempotent Sink`)** لتحقيق نتيجة **مرئية مرة واحدة فعليًا (`Effectively-Once`)**.
+
+    في جسر يعمل السحب وإعادة المحاولة بنمط مرة على الأقل، بينما يحمي المصبّ خطّا دفاع متكاملان:
+    - **تصفية في المحرك:** تتحقق `filter_fresh_events` من التكرار داخل الصفحة نفسها وعبر `StateStore::is_duplicate` قبل استدعاء `emit_batch`.
+    - **قيد تفرّد في قاعدة البيانات:** يفرض `SqliteStore` قيد `UNIQUE (scope, connection_id, source, account, external_id)` مع `INSERT OR IGNORE` (أدرج وتجاهل المكرّر)، فيمنع الازدواج حتى لو انهار النظام بين `emit_batch` و`mark_seen`.
+
+related:
+  - commit-after-persist
+  - external-identity
+  - idempotency-key
+  - wal-mode
+modules:
+  - core
+  - runtime
+  - sqlite
+  - architecture

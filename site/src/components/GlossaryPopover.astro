@@ -1,0 +1,297 @@
+---
+import { getSortedGlossary, toPopoverPayload, type Lang } from '../lib/glossary';
+
+interface Props {
+  ids?: string[];
+  lang?: Lang;
+}
+
+const { ids, lang = 'en' } = Astro.props;
+const allEntries = await getSortedGlossary();
+const selectedEntries =
+  ids && ids.length > 0
+    ? allEntries.filter((entry) => ids.includes(entry.id))
+    : allEntries;
+
+const payloadJson = JSON.stringify(toPopoverPayload(selectedEntries)).replace(
+  /</g,
+  '\\u003c',
+);
+---
+
+<script type="application/json" id="jisr-glossary-data" data-default-lang={lang} set:html={payloadJson} />
+
+<script>
+  (() => {
+    const dataEl = document.getElementById('jisr-glossary-data');
+    if (!dataEl || dataEl.dataset.initialized === 'true') return;
+    dataEl.dataset.initialized = 'true';
+
+    interface LocaleCard {
+      title: string;
+      short_intuition: string;
+      real_life_example: string;
+    }
+
+    interface PopoverItem {
+      slug: string;
+      en: LocaleCard;
+      ar: LocaleCard;
+      urls: { en: string; ar: string };
+    }
+
+    let glossaryMap: Record<string, PopoverItem> = {};
+    try {
+      glossaryMap = JSON.parse(dataEl.textContent || '{}');
+    } catch {
+      return;
+    }
+
+    const defaultLang = dataEl.dataset.defaultLang === 'ar' ? 'ar' : 'en';
+
+    const popover = document.createElement('div');
+    popover.className = 'term-popover';
+    popover.setAttribute('role', 'dialog');
+    popover.setAttribute('aria-modal', 'false');
+    popover.hidden = true;
+    document.body.appendChild(popover);
+
+    let activeTrigger: HTMLButtonElement | null = null;
+    let pinned = false;
+    let suppressFocusOpen = false;
+    let openTimer: number | null = null;
+    let closeTimer: number | null = null;
+    let lastPointerType = 'mouse';
+
+    function escapeHtml(raw: string): string {
+      return raw
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function formatInline(raw: string): string {
+      return raw
+        .split(/(`[^`]+`)/g)
+        .map((segment) => {
+          if (segment.startsWith('`') && segment.endsWith('`') && segment.length >= 2) {
+            return `<code dir="ltr">${escapeHtml(segment.slice(1, -1))}</code>`;
+          }
+          return escapeHtml(segment)
+            .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+            .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+        })
+        .join('');
+    }
+
+    function clearTimers() {
+      if (openTimer !== null) {
+        window.clearTimeout(openTimer);
+        openTimer = null;
+      }
+      if (closeTimer !== null) {
+        window.clearTimeout(closeTimer);
+        closeTimer = null;
+      }
+    }
+
+    function positionPopover(trigger: HTMLButtonElement) {
+      const rect = trigger.getBoundingClientRect();
+      const margin = 12;
+      const gap = 8;
+
+      popover.style.maxWidth = `min(calc(100vw - ${margin * 2}px), 22rem)`;
+      popover.style.top = '0px';
+      popover.style.left = '0px';
+      popover.style.right = 'auto';
+
+      const popRect = popover.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+
+      const isRtl = popover.dir === 'rtl';
+      let left = isRtl ? rect.right - popRect.width : rect.left;
+      left = Math.max(margin, Math.min(left, vw - popRect.width - margin));
+
+      let top = rect.bottom + gap;
+      if (top + popRect.height > vh - margin && rect.top - gap - popRect.height >= margin) {
+        top = rect.top - popRect.height - gap;
+      } else if (top + popRect.height > vh - margin) {
+        top = Math.max(margin, vh - popRect.height - margin);
+      }
+
+      popover.style.left = `${Math.round(left)}px`;
+      popover.style.top = `${Math.round(top)}px`;
+    }
+
+    function closePopover(returnFocus = false) {
+      clearTimers();
+      const prev = activeTrigger;
+      if (prev) {
+        prev.setAttribute('aria-expanded', 'false');
+      }
+      activeTrigger = null;
+      pinned = false;
+      popover.hidden = true;
+      if (returnFocus && prev && prev.isConnected) {
+        suppressFocusOpen = true;
+        prev.focus();
+        window.setTimeout(() => {
+          suppressFocusOpen = false;
+        }, 0);
+      }
+    }
+
+    function openPopover(trigger: HTMLButtonElement, shouldPin: boolean) {
+      const termId = trigger.dataset.termId;
+      if (!termId) return;
+      const item = glossaryMap[termId];
+      if (!item) return;
+
+      const lang = trigger.dataset.termLang === 'ar' || defaultLang === 'ar' ? 'ar' : 'en';
+      const otherLang = lang === 'ar' ? 'en' : 'ar';
+      const primary = item[lang];
+      const counterpart = item[otherLang];
+
+      if (activeTrigger && activeTrigger !== trigger) {
+        activeTrigger.setAttribute('aria-expanded', 'false');
+      }
+
+      activeTrigger = trigger;
+      pinned = shouldPin;
+      trigger.setAttribute('aria-expanded', 'true');
+
+      const closeLabel = lang === 'ar' ? 'إغلاق البطاقة' : 'Close card';
+      const exampleLabel = lang === 'ar' ? 'مثال:' : 'Example:';
+      const readMoreLabel = lang === 'ar' ? 'اقرأ الشرح الكامل ←' : 'Read full card →';
+
+      popover.dir = lang === 'ar' ? 'rtl' : 'ltr';
+      popover.lang = lang;
+      popover.setAttribute('aria-label', primary.title);
+
+      popover.innerHTML = `
+        <div class="term-popover-head">
+          <div class="term-popover-titles">
+            <strong class="term-popover-title">${escapeHtml(primary.title)}</strong>
+            <span class="term-popover-alt" lang="${otherLang}" dir="${otherLang === 'ar' ? 'rtl' : 'ltr'}">${escapeHtml(counterpart.title)}</span>
+          </div>
+          <button type="button" class="term-popover-close" aria-label="${escapeHtml(closeLabel)}">×</button>
+        </div>
+        <p class="term-popover-intuition">${formatInline(primary.short_intuition)}</p>
+        <p class="term-popover-example"><strong>${escapeHtml(exampleLabel)}</strong> ${formatInline(primary.real_life_example)}</p>
+        <div class="term-popover-foot">
+          <a class="term-popover-link" href="${escapeHtml(item.urls[lang])}">${escapeHtml(readMoreLabel)}</a>
+        </div>
+      `;
+
+      const closeBtn = popover.querySelector<HTMLButtonElement>('.term-popover-close');
+      closeBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closePopover(true);
+      });
+
+      popover.hidden = false;
+      positionPopover(trigger);
+    }
+
+    function scheduleClose() {
+      if (pinned) return;
+      if (closeTimer !== null) window.clearTimeout(closeTimer);
+      closeTimer = window.setTimeout(() => closePopover(false), 220);
+    }
+
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        lastPointerType = e.pointerType || 'mouse';
+        const target = e.target as HTMLElement | null;
+        if (!target) return;
+        if (popover.hidden) return;
+        if (popover.contains(target)) return;
+        const trigger = target.closest('.term-trigger');
+        if (trigger) return;
+        closePopover(false);
+      },
+      { passive: true },
+    );
+
+    const triggers = document.querySelectorAll<HTMLButtonElement>('.term-trigger[data-term-id]');
+
+    triggers.forEach((trigger) => {
+      trigger.addEventListener('pointerenter', (e) => {
+        if (e.pointerType !== 'mouse') return;
+        clearTimers();
+        if (pinned && activeTrigger !== trigger) return;
+        const delay = popover.hidden ? 110 : 0;
+        openTimer = window.setTimeout(() => {
+          openPopover(trigger, false);
+        }, delay);
+      });
+
+      trigger.addEventListener('pointerleave', (e) => {
+        if (e.pointerType !== 'mouse') return;
+        if (openTimer !== null) {
+          window.clearTimeout(openTimer);
+          openTimer = null;
+        }
+        scheduleClose();
+      });
+
+      trigger.addEventListener('click', (e) => {
+        e.preventDefault();
+        clearTimers();
+        if (!popover.hidden && activeTrigger === trigger) {
+          if (lastPointerType === 'mouse' && !pinned) {
+            pinned = true;
+          } else {
+            closePopover(false);
+          }
+          return;
+        }
+        openPopover(trigger, true);
+      });
+
+      trigger.addEventListener('focusin', () => {
+        if (suppressFocusOpen) return;
+        if (trigger.matches(':focus-visible')) {
+          clearTimers();
+          openPopover(trigger, true);
+        }
+      });
+    });
+
+    popover.addEventListener('pointerenter', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      if (closeTimer !== null) {
+        window.clearTimeout(closeTimer);
+        closeTimer = null;
+      }
+    });
+
+    popover.addEventListener('pointerleave', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      scheduleClose();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !popover.hidden) {
+        e.preventDefault();
+        closePopover(true);
+      }
+    });
+
+    const handleViewportChange = () => {
+      if (popover.hidden || !activeTrigger) return;
+      const rect = activeTrigger.getBoundingClientRect();
+      if (rect.bottom < -20 || rect.top > window.innerHeight + 20) {
+        closePopover(false);
+        return;
+      }
+      positionPopover(activeTrigger);
+    };
+
+    window.addEventListener('scroll', handleViewportChange, { passive: true });
+    window.addEventListener('resize', handleViewportChange, { passive: true });
+  })();
+</script>

@@ -1,0 +1,25 @@
+---
+import { SITE, withBase } from '../consts';
+import type { Lang } from '../lib/glossary';
+
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = 'en' } = Astro.props;
+const glossaryHref = lang === 'ar' ? withBase('/ar/glossary/') : withBase('/glossary/');
+const glossaryLabel = lang === 'ar' ? 'المعجم التقني' : 'Glossary';
+const bunyanLabel = lang === 'ar' ? 'بُنيان (Bunyan)' : 'Bunyan (بُنيان)';
+const sourceLabel = lang === 'ar' ? 'الشيفرة على GitHub' : 'Source on GitHub';
+---
+
+<footer class="site-footer">
+  <span dir="ltr">© {new Date().getFullYear()} {SITE.author} · MIT OR Apache-2.0</span>
+  <nav aria-label={lang === 'ar' ? 'روابط إضافية' : 'Elsewhere'}>
+    <a href={glossaryHref}>{glossaryLabel}</a>
+    <a href={withBase('/glossary.json')} dir="ltr">glossary.json</a>
+    <a href={SITE.bunyan}>{bunyanLabel}</a>
+    <a href={SITE.github} rel="me">{sourceLabel}</a>
+    <a href={SITE.blog} rel="me" dir="ltr">aboudzein.github.io</a>
+  </nav>
+</footer>

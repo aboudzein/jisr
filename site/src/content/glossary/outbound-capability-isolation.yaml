@@ -1,0 +1,32 @@
+en:
+  title: "Outbound Capability Isolation"
+  short_intuition: "Splitting read-only ingestion (`IngestConnector`) from side-effectful writes (`ActionConnector`) in the type system so background sync loops can never send emails or modify external state."
+  real_life_example: "`JisrRuntime` only accepts `Arc<dyn IngestConnector>` (`read`, `watch`)—it has zero type access to `ActionConnector::execute` (`act`), which stays strictly behind explicit approval policies and `idempotency_key` checks."
+  full_explanation: |
+    Mixing inbound polling and outbound mutation into one monolithic connector trait invites catastrophic bugs: a retry inside a background sync worker or prompt injection inside an ingested message could accidentally trigger external side effects.
+
+    `jisr-core` isolates read/watch ingestion from outbound writes at compile time:
+    - **`IngestConnector` (`Capabilities { read, watch }`):** Pulls immutable historical deltas (`SyncBatch`) and runs lightweight `health_check` probes inside `JisrRuntime`.
+    - **`ActionConnector` (`Capabilities { act }`):** Executes explicit outbound verbs (`send_message`, `create_draft`, `post_reply`) or external MCP tool calls via `execute(&ActionRequest, &dyn SecretStore) -> ActionReceipt`.
+    - Both share `ConnectorManifest` and `SecretStore` (optionally scoped to read-only vs write OAuth tokens), yet `JisrRuntime` never holds an `ActionConnector` reference.
+
+ar:
+  title: "عزل قدرات الكتابة الصادرة (Outbound Capability Isolation)"
+  short_intuition: "فصل موصّلات القراءة الواردة (`IngestConnector`) عن موصّلات التنفيذ الصادرة (`ActionConnector`) على مستوى الأنواع، كي لا ترسل حلقة المزامنة الخلفية أي رسالة خارجية عن طريق الخطأ."
+  real_life_example: "لا يقبل `JisrRuntime` سوى `IngestConnector` (`read`, `watch`) ولا يمتلك أي مسار برمجي لاستدعاء `ActionConnector::execute` (`act`)، الذي يبقى خلف بوابات موافقة ومفاتيح منع تكرار مستقلة."
+  full_explanation: |
+    دمج قراءة البيانات وإرسال الأفعال في واجهة برمجية واحدة يجعل إعادة المحاولة أو أي محتوى وارد خبيث قادرًا نظريًا على إطلاق أفعال خارجية خطيرة مثل إرسال بريد أو تعديل تذكرة.
+
+    يعزل `jisr-core` القراءة عن الكتابة بصرامة على مستوى المصرّف (`type system`):
+    - **موصّل السحب (`IngestConnector`):** مقتصر على `read` و`watch` لسحب دفعات `SignalEvent` وفحص الصحة.
+    - **موصّل الأفعال (`ActionConnector` / تكامل `MCP`):** ينفّذ أوامر صريحة عبر `execute(ActionRequest, SecretStore)` مع إلزامية `idempotency_key` وإعادة `ActionReceipt`.
+    - يتشارك الطرفان بطاقة `ConnectorManifest` و`SecretStore` فقط، بينما تبقى حلقة المزامنة الخلفية معزولة تمامًا عن أي صلاحية كتابة خارجية.
+
+related:
+  - idempotency-key
+  - connector-manifest
+  - functional-core-imperative-shell
+  - oauth2-pkce
+modules:
+  - core
+  - architecture

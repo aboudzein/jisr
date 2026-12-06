@@ -1,0 +1,34 @@
+en:
+  title: "Clock Skew"
+  short_intuition: "Time drift between separate machines' clocks—which breaks naive timestamp cursors and multi-node worker leases unless anchored properly."
+  real_life_example: "If Worker A's VM clock runs 25 seconds behind Worker B's clock and both judge a 30-second lease using local wall time, both replicas believe they exclusively hold the lease at the exact same instant."
+  full_explanation: |
+    No two machines share perfectly synchronized wall clocks: NTP drift, VM pauses, laptop sleep, and provider API servers running slightly ahead or behind local UTC cause **Clock Skew** in distributed ingestion.
+
+    Naive connectors break in two places when clocks disagree:
+    1. **Timestamp polling (`since = last_sync_ts`):** A message stamped 3 seconds behind the provider's clock boundary vanishes permanently between polls unless you track opaque monotonic cursors (`Cursor`) or overlap lookbacks plus `ExternalIdentity` dedupe.
+    2. **Multi-node leases:** If separate worker pods compute lease expiration on uncalibrated local clocks, two replicas can overlap.
+
+    `jisr-runtime` decouples timing behind the `Clock` trait (`SystemClock` in production, deterministic `ManualClock` in tests) and couples leases with monotonic `fencing_token` numbers (`StoreError::LeaseLost`), while Postgres/remote `StateStore` backends should anchor lease deadlines to database server time (`NOW()`).
+
+ar:
+  title: "انحراف الساعات بين الأجهزه (Clock Skew)"
+  short_intuition: "اختلاف التوقيت بين حاسوب وآخر أو بين الخوادم، وهو سبب صامت لتكرار الحجوزات أو فوات الرسائل إذا اعتمدنا على ساعات محلية غير متطابقة."
+  real_life_example: "لو تأخرت ساعة العامل A بـ 25 ثانية عن ساعة العامل B، وقاس كلٌّ منهما مهلة عقد 30 ثانية بساعته المحلية، فسيظن العاملان أنهما يملكان القفل في اللحظة نفسها!"
+  full_explanation: |
+    لا تتطابق ساعات الخوادم والأجهزة تمامًا أبدًا بسبب فروق المزامنة (`NTP`) أو توقف الآلات الافتراضية أو سبات الحواسيب المحمولة. يضرب **انحراف الساعات (`Clock Skew`: تباين التوقيت بين الأنظمة)** أي موصّل ساذج في موضعين:
+
+    ١. **السحب بالوقت الخام (`since = last_sync`):** أي رسالة تسجّلها ساعة مزوّد متأخرة ثوانٍ معدودة قد تسقط بين جولتين للأبد. الحل هو استخدام مؤشرات متسلسلة (`Cursor`) أو نافذة تراجع صغيرة مع إزالة التكرار عبر `ExternalIdentity`.
+    ٢. **أقفال العمال الموزّعين:** الاعتماد على ساعة كل عامل لحساب انتهاء القفل يعرّضك لتداخل عاملين معًا.
+
+    لذلك يعزل `jisr-runtime` الوقت عبر واجهة `Clock` (`SystemClock` في الإنتاج و`ManualClock` حتمي للاختبارات)، ويحمي العقود برقم حقبة متزايد (`fencing_token`)، مع التوصية في القواعد المشتركة مثل Postgres باعتماد ساعة الخادم (`NOW()`) لحساب انتهاء العقود.
+
+related:
+  - bitemporal-timestamps
+  - fencing-lease
+  - cursor-watermark
+  - exponential-backoff-jitter
+modules:
+  - core
+  - runtime
+  - architecture

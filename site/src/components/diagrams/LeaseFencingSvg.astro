@@ -1,0 +1,93 @@
+---
+import type { Lang } from '../../lib/glossary';
+
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = 'en' } = Astro.props;
+const isAr = lang === 'ar';
+const ariaLabel = isAr
+  ? 'مخطط تسوير العقود بين عاملين متنافسين باستخدام رقم حقبة متزايد'
+  : 'Two-replica fencing lease contention diagram';
+const caption = isAr
+  ? 'يحصل Worker B على رقم حقبة أحدث (fencing_token = 2) بعد انتهاء مهلة Worker A، فيُرفض أي تجديد متأخر من Worker A بخطأ StoreError::LeaseLost.'
+  : 'Worker A acquires token = 1 and stalls past TTL (30s). Worker B takes over with token = 2. Worker A waking up with stale token = 1 is fenced out with StoreError::LeaseLost.';
+---
+
+<figure class="diagram-figure">
+  <div class="diagram-svg" dir="ltr">
+    <svg viewBox="0 0 740 285" role="img" aria-label={ariaLabel} xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="m-lease-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--accent)" />
+        </marker>
+        <marker id="m-lease-danger" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--danger)" />
+        </marker>
+        <marker id="m-lease-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--ok)" />
+        </marker>
+      </defs>
+
+      <!-- Lifeline headers -->
+      <rect x="28" y="14" width="150" height="34" rx="6" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+      <text x="103" y="35" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--text)">Worker A (stall)</text>
+
+      <rect x="295" y="14" width="150" height="34" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+      <text x="370" y="35" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--accent)">StateStore (Lease)</text>
+
+      <rect x="562" y="14" width="150" height="34" rx="6" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+      <text x="637" y="35" text-anchor="middle" font-family="var(--font-mono)" font-size="11.5" font-weight="700" fill="var(--text)">Worker B (fresh)</text>
+
+      <!-- Vertical Lifelines -->
+      <line x1="103" y1="48" x2="103" y2="266" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="4 4" />
+      <line x1="370" y1="48" x2="370" y2="266" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="4 4" />
+      <line x1="637" y1="48" x2="637" y2="266" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="4 4" />
+
+      <!-- t=0: Worker A acquires token=1 -->
+      <line x1="103" y1="78" x2="365" y2="78" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#m-lease-accent)" />
+      <rect x="142" y="58" width="188" height="18" rx="4" fill="var(--bg)" />
+      <text x="236" y="71" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" fill="var(--text)">acquire_lease(worker-a, ttl=30s)</text>
+
+      <line x1="370" y1="102" x2="108" y2="102" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#m-lease-accent)" />
+      <rect x="150" y="84" width="172" height="16" rx="4" fill="var(--bg)" />
+      <text x="236" y="96" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--accent)">Some(fencing_token = 1)</text>
+
+      <!-- t=10: Worker B tries while active -> LeaseBusy -->
+      <line x1="637" y1="126" x2="375" y2="126" stroke="var(--accent)" stroke-width="1.5" marker-end="url(#m-lease-accent)" />
+      <rect x="422" y="108" width="166" height="16" rx="4" fill="var(--bg)" />
+      <text x="505" y="120" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--muted)">t=10s: acquire_lease(worker-b)</text>
+
+      <line x1="370" y1="146" x2="632" y2="146" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="3 2" />
+      <rect x="410" y="130" width="190" height="16" rx="4" fill="var(--bg)" />
+      <text x="505" y="142" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--muted)">Ok(None) -&gt; SyncOutcome::LeaseBusy</text>
+
+      <!-- Worker A stalls (badge) -->
+      <rect x="20" y="122" width="150" height="44" rx="6" fill="var(--warn-soft)" stroke="var(--warn)" stroke-width="1.2" />
+      <text x="95" y="140" text-anchor="middle" font-family="var(--font-sans)" font-size="10.5" font-weight="600" fill="var(--warn)">
+        {isAr ? 'يتوقف Worker A (نوم/شبكة)' : 'Worker A stalls 35s'}
+      </text>
+      <text x="95" y="157" text-anchor="middle" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">t=0s .. t=35s (&gt; TTL)</text>
+
+      <!-- t=35: Worker B acquires token=2 -->
+      <line x1="637" y1="184" x2="375" y2="184" stroke="var(--ok)" stroke-width="1.8" marker-end="url(#m-lease-ok)" />
+      <rect x="414" y="166" width="182" height="16" rx="4" fill="var(--bg)" />
+      <text x="505" y="178" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--text)">t=35s: acquire_lease(worker-b)</text>
+
+      <line x1="370" y1="208" x2="632" y2="208" stroke="var(--ok)" stroke-width="1.8" marker-end="url(#m-lease-ok)" />
+      <rect x="412" y="190" width="186" height="16" rx="4" fill="var(--ok-soft)" />
+      <text x="505" y="202" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--ok)">Some(fencing_token = 2)</text>
+
+      <!-- t=36: Stale Worker A wakes up and is fenced out -->
+      <line x1="103" y1="232" x2="365" y2="232" stroke="var(--danger)" stroke-width="1.8" marker-end="url(#m-lease-danger)" />
+      <rect x="140" y="214" width="192" height="16" rx="4" fill="var(--bg)" />
+      <text x="236" y="226" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--text)">t=36s: renew_lease(token = 1)</text>
+
+      <line x1="370" y1="256" x2="108" y2="256" stroke="var(--danger)" stroke-width="1.8" marker-end="url(#m-lease-danger)" />
+      <rect x="122" y="238" width="228" height="18" rx="4" fill="var(--danger-soft)" />
+      <text x="236" y="251" text-anchor="middle" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--danger)">Err(StoreError::LeaseLost)</text>
+    </svg>
+  </div>
+  <figcaption>{caption}</figcaption>
+</figure>

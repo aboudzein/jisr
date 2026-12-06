@@ -1,0 +1,101 @@
+---
+import 'katex/dist/katex.min.css';
+import Base from './Base.astro';
+import LangSwitch from '../components/LangSwitch.astro';
+import GlossaryPopover from '../components/GlossaryPopover.astro';
+import { SITE, withBase } from '../consts';
+import { SITE_ORIGIN, type Lang } from '../lib/glossary';
+import type { CollectionEntry } from 'astro:content';
+
+interface Props {
+  entry: CollectionEntry<'modules'>;
+  minutes: number;
+  lang?: Lang;
+  langToggle?: {
+    en: string;
+    ar: string;
+  };
+}
+
+const { entry, minutes, lang = entry.data.lang ?? 'en', langToggle } = Astro.props;
+const { title, crateName, description, date, updated, status, repoPath } = entry.data;
+
+const isArabic = lang === 'ar';
+const formattedDate = date.toLocaleDateString(isArabic ? 'ar-EG-u-nu-latn' : 'en-US', {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+});
+const formattedUpdated = updated?.toLocaleDateString(
+  isArabic ? 'ar-EG-u-nu-latn' : 'en-US',
+  {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  },
+);
+const repoUrl = `${SITE.github}/tree/main/${repoPath}`;
+const statusLabel = isArabic && status === 'live' ? 'مباشر' : status;
+
+const body = entry.body ?? '';
+const termMatches = [...body.matchAll(/<Term\b[^>]*\bid=["']([^"']+)["']/g)];
+const usedTermIds = Array.from(new Set(termMatches.map((match) => match[1])));
+
+const alternates = langToggle
+  ? {
+      en: `${SITE_ORIGIN}${langToggle.en}`,
+      ar: `${SITE_ORIGIN}${langToggle.ar}`,
+    }
+  : undefined;
+---
+
+<Base
+  title={title}
+  description={description}
+  type="article"
+  publishedTime={date}
+  lang={lang}
+  alternates={alternates}
+>
+  <article class="post">
+    <header class="post-header">
+      <div class="post-title-row">
+        <h1>{title}</h1>
+        {
+          langToggle && (
+            <LangSwitch lang={lang} enHref={langToggle.en} arHref={langToggle.ar} />
+          )
+        }
+      </div>
+      <p class="post-meta">
+        <code dir="ltr">{crateName}</code>
+        <span class="badge">{statusLabel}</span>
+        <span> · <time datetime={date.toISOString()}>{formattedDate}</time></span>
+        {
+          formattedUpdated && (
+            <span> · {isArabic ? `حدّث ${formattedUpdated}` : `updated ${formattedUpdated}`}</span>
+          )
+        }
+        <span> · {isArabic ? `${minutes} دقائق قراءة` : `${minutes} min read`}</span>
+        <span>
+          {' · '}
+          <a href={repoUrl}>{isArabic ? 'تصفّح الشيفرة المصدرية' : 'Browse crate source'}</a>
+        </span>
+        {
+          isArabic && (
+            <span>
+              {' · '}
+              <a href={withBase('/ar/glossary/')}>المعجم التقني</a>
+            </span>
+          )
+        }
+      </p>
+    </header>
+
+    <div class="prose">
+      <slot />
+    </div>
+  </article>
+
+  {usedTermIds.length > 0 && <GlossaryPopover ids={usedTermIds} lang={lang} />}
+</Base>

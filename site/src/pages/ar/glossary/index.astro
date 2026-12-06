@@ -1,0 +1,133 @@
+---
+import Base from '../../../layouts/Base.astro';
+import LangSwitch from '../../../components/LangSwitch.astro';
+import { withBase } from '../../../consts';
+import {
+  getSortedGlossary,
+  MODULE_META,
+  renderInlineFormatting,
+  SITE_ORIGIN,
+} from '../../../lib/glossary';
+
+const entries = await getSortedGlossary();
+const moduleOrder = ['core', 'runtime', 'sqlite', 'architecture'];
+const usedModules = Array.from(
+  new Set(entries.flatMap((entry) => entry.data.modules)),
+).sort((a, b) => {
+  const ia = moduleOrder.indexOf(a);
+  const ib = moduleOrder.indexOf(b);
+  return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+});
+
+const enUrl = `${SITE_ORIGIN}${withBase('/glossary/')}`;
+const arUrl = `${SITE_ORIGIN}${withBase('/ar/glossary/')}`;
+---
+
+<Base
+  title="المعجم التقني"
+  description="معجم ثنائي اللغة للمفاهيم الأساسية في حُزَم جسر: الفكرة المباشرة بلغة واضحة، وأمثلة واقعية، وشرح هندسي متكامل."
+  lang="ar"
+  alternates={{ en: enUrl, ar: arUrl }}
+>
+  <section class="glossary-head">
+    <div class="glossary-head-top">
+      <div>
+        <h1>المعجم التقني</h1>
+        <p class="muted glossary-sub">
+          {entries.length} بطاقة مفاهيم ثنائية اللغة بالعربية والإنجليزية — تشرح الفكرة ببساطة مع مثال واقعي قبل التفاصيل البرمجية.
+        </p>
+      </div>
+      <LangSwitch lang="ar" enHref={withBase('/glossary/')} arHref={withBase('/ar/glossary/')} />
+    </div>
+
+    <p class="glossary-meta-links muted">
+      <a href={withBase('/ar/architecture/')}>اقرأ شرح البنية المعمارية ←</a>
+      <span> · </span>
+      <a href={withBase('/glossary.json')}>واجهة JSON العامة (<code dir="ltr">/jisr/glossary.json</code>)</a>
+    </p>
+
+    <div class="glossary-filters" role="group" aria-label="تصفية المصطلحات حسب الحزمة">
+      <button type="button" class="filter-chip is-active" data-filter="all" aria-pressed="true">
+        الكل ({entries.length})
+      </button>
+      {
+        usedModules.map((mod) => {
+          const count = entries.filter((entry) => entry.data.modules.includes(mod)).length;
+          const meta = MODULE_META[mod];
+          return (
+            <button type="button" class="filter-chip" data-filter={mod} aria-pressed="false">
+              {meta?.arName ? (
+                <span>{meta.arName}</span>
+              ) : (
+                <span dir="ltr">{meta?.crateName ?? mod}</span>
+              )}{' '}
+              ({count})
+            </button>
+          );
+        })
+      }
+    </div>
+  </section>
+
+  <ul class="glossary-list" id="glossary-list">
+    {
+      entries.map((entry) => (
+        <li
+          id={entry.id}
+          class="glossary-card"
+          data-modules={entry.data.modules.join(',')}
+        >
+          <div class="glossary-card-head">
+            <h2 class="glossary-card-title">
+              <a href={withBase(`/ar/glossary/${entry.id}/`)}>{entry.data.ar.title}</a>
+            </h2>
+            <span class="glossary-counterpart" lang="en" dir="ltr">
+              {entry.data.en.title}
+            </span>
+          </div>
+          <p class="glossary-intuition" set:html={renderInlineFormatting(entry.data.ar.short_intuition)} />
+          <p class="glossary-example">
+            <strong>مثال:</strong>{' '}
+            <span set:html={renderInlineFormatting(entry.data.ar.real_life_example)} />
+          </p>
+          <div class="glossary-card-foot">
+            <div class="glossary-tags">
+              {entry.data.modules.map((mod) => {
+                const meta = MODULE_META[mod];
+                const href = meta?.arPath ?? meta?.enPath ?? withBase('/ar/architecture/');
+                return (
+                  <a class="badge" href={href} dir={meta?.arName ? 'rtl' : 'ltr'}>
+                    {meta?.arName ?? meta?.crateName ?? mod}
+                  </a>
+                );
+              })}
+            </div>
+            <a class="glossary-more" href={withBase(`/ar/glossary/${entry.id}/`)}>
+              اقرأ الشرح الكامل ←
+            </a>
+          </div>
+        </li>
+      ))
+    }
+  </ul>
+
+  <script>
+    const buttons = document.querySelectorAll<HTMLButtonElement>('.filter-chip[data-filter]');
+    const cards = document.querySelectorAll<HTMLLIElement>('#glossary-list .glossary-card');
+
+    buttons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.filter ?? 'all';
+        buttons.forEach((other) => {
+          const active = other === btn;
+          other.classList.toggle('is-active', active);
+          other.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        cards.forEach((card) => {
+          const mods = (card.dataset.modules ?? '').split(',');
+          card.hidden = target !== 'all' && !mods.includes(target);
+        });
+      });
+    });
+  </script>
+</Base>

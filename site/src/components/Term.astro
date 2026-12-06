@@ -1,0 +1,17 @@
+---
+import { getEntry } from 'astro:content';
+import type { Lang } from '../lib/glossary';
+
+interface Props {
+  id: string;
+  lang?: Lang;
+}
+
+const { id, lang = 'en' } = Astro.props;
+const entry = await getEntry('glossary', id);
+if (!entry) {
+  throw new Error(`Unknown glossary term id: "${id}"`);
+}
+const fallbackLabel = entry.data[lang].title;
+---
+<button type="button" class="term-trigger" data-term-id={id} data-term-lang={lang} aria-haspopup="dialog" aria-expanded="false"><slot>{fallbackLabel}</slot></button>

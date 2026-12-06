@@ -1,0 +1,38 @@
+en:
+  title: "ConnectorManifest"
+  short_intuition: "A declarative self-description card telling host apps how to onboard, explain, and permission a connector without custom UI code."
+  real_life_example: "Registering Gmail emits `ConnectorManifest { id: \"gmail\", auth_flow: OAuth2Pkce, capabilities: { read: true, watch: true, act: false }, setup_steps: [...] }` so any dashboard or CLI renders a unified 1-step connect card."
+  full_explanation: |
+    Without a shared metadata contract, every host UI (desktop tray, web console, or CLI wizard) ends up hardcoding custom forms and branch logic per provider (`if id == "gmail" ... else if id == "whatsapp" ...`).
+
+    `jisr_core::ConnectorManifest` makes each connector self-describing:
+    - `id`, `display_name`, and `description`: stable machine and human identifiers validated on registration (`ConnectorManifest::validate`).
+    - `auth_flow: AuthFlow`: one of `OAuth2Pkce`, `McpOAuth`, `QrCode`, `ApiKey`, or `LocalPermission`.
+    - `setup_steps: Vec<String>`: short ordered setup instructions shown to operators.
+    - `capabilities: Capabilities`: orthogonal `{ read, watch, act }` flags separating ingestion from outbound actions.
+
+    `JisrRuntime::registered_manifests()` exposes all validated manifests in deterministic ID order so host surfaces render onboarding flows uniformly.
+
+ar:
+  title: "بطاقة تعريف الموصّل (ConnectorManifest)"
+  short_intuition: "بطاقة وصف تصريحية تشرح للتطبيق المضيف طريقة ربط الموصّل ونوع مصادقته وصلاحياته دون برمجة واجهة خاصة لكل مزوّد."
+  real_life_example: "عند تسجيل موصّل Gmail يقدّم بطاقة `ConnectorManifest` تحدّد `auth_flow = OAuth2Pkce` و`capabilities = { read: true, watch: true, act: false }` وخطوات الإعداد، فيعرضها التطبيق المضيف تلقائيًا في بطاقة ربط موحّدة."
+  full_explanation: |
+    من دون عقد وصفي موحّد يضطر كل تطبيق مضيف لكتابة شاشات ومنطق مخصص لكل خدمة خارجية على حدة. تعالج بنية `ConnectorManifest` في `jisr-core` ذلك بجعل كل موصّل يصف نفسه بوضوح:
+
+    - `id` و`display_name` و`description`: اسم برمجي ثابت وعنوان ووصف واضح يُفحصان عند التسجيل عبر `validate()`.
+    - `auth_flow: AuthFlow`: آلية المصادقة المطلوبة (`OAuth2Pkce` أو `McpOAuth` أو `QrCode` أو `ApiKey` أو `LocalPermission`).
+    - `setup_steps`: خطوات إعداد قصيرة ومرتّبة للمستخدم.
+    - `capabilities: Capabilities`: أعلام مستقلة تحدد القدرات بدقة (`read`, `watch`, `act`).
+
+    وتعيد `JisrRuntime::registered_manifests()` جميع البطاقات الصالحة مرتّبة لتعرضها أي واجهة رسومية أو سطر أوامر بسهولة.
+
+related:
+  - oauth2-pkce
+  - outbound-capability-isolation
+  - tenant-isolation
+  - functional-core-imperative-shell
+modules:
+  - core
+  - runtime
+  - architecture

@@ -1,0 +1,94 @@
+---
+import type { Lang } from '../../lib/glossary';
+
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = 'en' } = Astro.props;
+const isAr = lang === 'ar';
+const ariaLabel = isAr
+  ? 'مخطط السحب الهجين: إشعار الدفع والمؤقت التكيّفي يتوحدان في دالة سحب واحدة'
+  : 'Hybrid Push-Hint plus Cursor-Pull convergence diagram';
+const caption = isAr
+  ? 'إشعار الدفع (PushHint) والمؤقت الاحتياطي (60s ← 300s) يتّحدان في مسار واحد هو IngestConnector::pull مع آخر مؤشر محفوظ.'
+  : 'Untrusted PushHint doorbells and the adaptive fallback poll (60s -> 300s) converge onto ONE idempotent IngestConnector::pull(tenant, durable_cursor) code path.';
+---
+
+<figure class="diagram-figure">
+  <div class="diagram-svg" dir="ltr">
+    <svg viewBox="0 0 740 270" role="img" aria-label={ariaLabel} xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="m-hybrid-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--accent)" />
+        </marker>
+        <marker id="m-hybrid-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--muted)" />
+        </marker>
+      </defs>
+
+      <!-- Left: Upstream Provider -->
+      <rect x="16" y="28" width="136" height="196" rx="8" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+      <text x="28" y="54" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--accent)">UPSTREAM</text>
+      <text x="28" y="74" font-family="var(--font-sans)" font-size="11.5" font-weight="600" fill="var(--text)">Gmail / Slack</text>
+      <text x="28" y="92" font-family="var(--font-sans)" font-size="10.5" fill="var(--muted)">
+        {isAr ? 'رسائل + إشعارات' : 'Events + webhooks'}
+      </text>
+      <line x1="28" y1="114" x2="140" y2="114" stroke="var(--border)" stroke-width="1" />
+      <text x="28" y="138" font-family="var(--font-mono)" font-size="10" fill="var(--muted)">historyId: 500</text>
+      <text x="28" y="156" font-family="var(--font-mono)" font-size="10" fill="var(--muted)">ts: 1733479200</text>
+      <text x="28" y="198" font-family="var(--font-sans)" font-size="10" fill="var(--muted)">
+        {isAr ? 'قد يسقط Webhook' : 'Webhooks can drop'}
+      </text>
+
+      <!-- Top lane: PushHint Doorbell -->
+      <rect x="184" y="28" width="174" height="78" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+      <text x="196" y="48" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--accent)">FAST PATH (DOORBELL)</text>
+      <text x="196" y="67" font-family="var(--font-mono)" font-size="11" font-weight="600" fill="var(--text)">PushHint(tenant)</text>
+      <text x="196" y="86" font-family="var(--font-sans)" font-size="10" fill="var(--muted)">
+        {isAr ? 'جرس إيقاظ غير موثوق' : 'Untrusted hint: wakes now'}
+      </text>
+
+      <!-- Bottom lane: Adaptive Poll Timer -->
+      <rect x="184" y="146" width="174" height="78" rx="8" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+      <text x="196" y="166" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--muted)">SAFETY NET (TIMER)</text>
+      <text x="196" y="185" font-family="var(--font-mono)" font-size="11" font-weight="600" fill="var(--text)">60s -&gt; 300s idle</text>
+      <text x="196" y="204" font-family="var(--font-sans)" font-size="10" fill="var(--muted)">
+        {isAr ? 'بعد 3 جولات فارغة يتباطأ' : 'After 3 empty -> idle 300s'}
+      </text>
+
+      <!-- Arrows from Upstream to Lanes -->
+      <line x1="152" y1="67" x2="180" y2="67" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#m-hybrid-accent)" />
+      <path d="M 152 185 L 180 185" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#m-hybrid-muted)" />
+
+      <!-- Convergence arrows to sync_once -->
+      <path d="M 358 67 L 392 67 L 392 114 L 414 114" fill="none" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#m-hybrid-accent)" />
+      <path d="M 358 185 L 392 185 L 392 138 L 414 138" fill="none" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#m-hybrid-muted)" />
+
+      <!-- Center-Right: ONE Shared Pull Path -->
+      <rect x="418" y="64" width="152" height="124" rx="8" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.8" />
+      <text x="428" y="86" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--accent)">SINGLE CODE PATH</text>
+      <text x="428" y="106" font-family="var(--font-mono)" font-size="11" font-weight="600" fill="var(--text)">sync_once(tenant)</text>
+      <line x1="428" y1="118" x2="558" y2="118" stroke="var(--border)" stroke-width="1" />
+      <text x="428" y="136" font-family="var(--font-mono)" font-size="10" fill="var(--text)">pull(durable_cursor)</text>
+      <text x="428" y="154" font-family="var(--font-mono)" font-size="10" fill="var(--muted)">max 32 pages / turn</text>
+      <text x="428" y="172" font-family="var(--font-sans)" font-size="10" fill="var(--muted)">
+        {isAr ? 'تجديد القفل بين الصفحات' : 'Renew lease each page'}
+      </text>
+
+      <!-- Arrow to Sink + Cursor -->
+      <line x1="570" y1="126" x2="598" y2="126" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#m-hybrid-accent)" />
+
+      <!-- Far Right: Durable Commit -->
+      <rect x="602" y="64" width="122" height="124" rx="8" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="1.5" />
+      <text x="612" y="86" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--ok)">DURABLE</text>
+      <text x="612" y="108" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--text)">1. emit_batch</text>
+      <text x="612" y="128" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--text)">2. mark_seen</text>
+      <text x="612" y="148" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--text)">3. put_cursor</text>
+      <text x="612" y="172" font-family="var(--font-sans)" font-size="10" fill="var(--ok)">
+        {isAr ? 'لا فجوات ولا تكرار' : '0 gaps, 0 dupes'}
+      </text>
+    </svg>
+  </div>
+  <figcaption>{caption}</figcaption>
+</figure>

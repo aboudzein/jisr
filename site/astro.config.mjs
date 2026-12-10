@@ -9,8 +9,8 @@ import rehypeKatex from 'rehype-katex';
 import { remarkReadingTime } from './src/plugins/remark-reading-time.mjs';
 
 export default defineConfig({
-  site: 'https://aboudzein.github.io',
-  base: '/jisr',
+  site: 'https://jisr.craftnotes.dev',
+  base: '/',
   trailingSlash: 'ignore',
   integrations: [
     // Must come before mdx() so Expressive Code handles fenced blocks in .mdx files.

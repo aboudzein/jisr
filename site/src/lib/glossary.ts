@@ -4,7 +4,7 @@ import { withBase } from '../consts';
 export type Lang = 'en' | 'ar';
 export type GlossaryEntry = CollectionEntry<'glossary'>;
 
-export const SITE_ORIGIN = 'https://aboudzein.github.io';
+export const SITE_ORIGIN = 'https://jisr.craftnotes.dev';
 
 export const MODULE_META: Record<
   string,

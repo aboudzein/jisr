@@ -8,10 +8,10 @@ export const SITE = {
     'مكتبات Rust معيارية لعقود الموصّلات والسحب الهجين — تنقل الإشارات الخارجية بأمان وموثوقية إلى بُنيان.',
   author: 'aboudzein',
   github: 'https://github.com/aboudzein/jisr',
-  bunyan: 'https://aboudzein.github.io/bunyan/',
+  bunyan: 'https://bunyan.craftnotes.dev/',
   bunyanGithub: 'https://github.com/aboudzein/bunyan',
   blog: 'https://aboudzein.github.io',
-  basePath: '/jisr',
+  basePath: '',
 };
 
 export function withBase(path: string): string {

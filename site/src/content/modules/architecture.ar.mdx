@@ -16,7 +16,7 @@ import LeaseFencingSvg from '../../components/diagrams/LeaseFencingSvg.astro';
 import HealthCircuitBreakerSvg from '../../components/diagrams/HealthCircuitBreakerSvg.astro';
 import ReadWriteSeparationSvg from '../../components/diagrams/ReadWriteSeparationSvg.astro';
 
-**جسر (`Jisr`)** هو الشقيق المختص بالإدخال والإخراج لمشروع [`بُنيان (Bunyan)`](https://aboudzein.github.io/bunyan/). وبينما تحافظ مكتبات بُنيان على نقاء نواتها بدون أي شبكة أو قواعد بيانات (`zero-I/O` في `bunyan-ground` و`bunyan-revision` و`bunyan-wake`)، لا بدّ من جسر متين يتعامل مع العالم الخارجي الفوضوي: رموز المصادقة، وإشعارات الويب التي تضيع أثناء إعادة التشغيل، وانقطاع الاتصال لساعات عند نوم الحاسوب، وحدود الطلبات `429`، وتنافس العاملين في السحابة، دون أن يفقد رسالة واحدة أو يكرّرها.
+**جسر (`Jisr`)** هو الشقيق المختص بالإدخال والإخراج لمشروع [`بُنيان (Bunyan)`](https://bunyan.craftnotes.dev/). وبينما تحافظ مكتبات بُنيان على نقاء نواتها بدون أي شبكة أو قواعد بيانات (`zero-I/O` في `bunyan-ground` و`bunyan-revision` و`bunyan-wake`)، لا بدّ من جسر متين يتعامل مع العالم الخارجي الفوضوي: رموز المصادقة، وإشعارات الويب التي تضيع أثناء إعادة التشغيل، وانقطاع الاتصال لساعات عند نوم الحاسوب، وحدود الطلبات `429`، وتنافس العاملين في السحابة، دون أن يفقد رسالة واحدة أو يكرّرها.
 
 يؤدّي جسر هذا الدور عبر ثلاث حزم حيّة في Rust 2024: نواة العقود الصافية ([`jisr-core`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-core))، ومحرك التشغيل غير المتزامن فوق Tokio ([`jisr-runtime`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-runtime))، ومحوّل SQLite بوضع WAL ([`jisr-sqlite`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-sqlite)).
 
@@ -378,5 +378,5 @@ $$
 
 - **تصفّح الشيفرة:** [`jisr-core`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-core) · [`jisr-runtime`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-runtime) · [`jisr-sqlite`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-sqlite)
 - **تشغيل المحاكاة الكاملة:** `cargo run -p jisr-runtime --example walkthrough`
-- **المعجم الكامل:** [المعجم التقني ثنائي اللغة (20 مصطلحًا)](/jisr/ar/glossary/)
-- **استكمل الرحلة في بُنيان:** [الموقع البصري لمشروع بُنيان ←](https://aboudzein.github.io/bunyan/)
+- **المعجم الكامل:** [المعجم التقني ثنائي اللغة (20 مصطلحًا)](/ar/glossary/)
+- **استكمل الرحلة في بُنيان:** [الموقع البصري لمشروع بُنيان ←](https://bunyan.craftnotes.dev/)

@@ -1,6 +1,6 @@
 //! # `jisr-github`
 //!
-//! **Inbound-only GitHub connector** for the Jisr (`جسر`) ingestion ecosystem.
+//! **Inbound-only GitHub connector** for the Jisr ingestion ecosystem.
 //!
 //! Combines:
 //! - **Webhook push verification & normalization** (`X-Hub-Signature-256` constant-time

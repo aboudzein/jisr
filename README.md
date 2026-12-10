@@ -1,7 +1,6 @@
-# Jisr — جسر
+# Jisr
 
-> *الجِسر: ما يُوصَل به بين ضفّتين فيُعبر على ثِقة إلى البُنيان*  
-> *Jisr* means a sound bridge joining two banks—the full-I/O connector sibling to [`Bunyan` (*بُنيان*)](https://github.com/aboudzein/bunyan), carrying signals from external applications cleanly into agent structures.
+> *Jisr* means a sound bridge joining two banks—the full-I/O connector sibling to [`Bunyan`](https://github.com/aboudzein/bunyan), carrying signals from external applications cleanly into agent structures.
 
 **Jisr** is a public Rust 2024 multi-crate workspace for modular connector contracts and hybrid push/pull ingestion. Each crate is written for two readers:
 
@@ -30,7 +29,7 @@ Read the visual explainer, 6-component architecture deep-dive, and bilingual glo
 
 Every live crate in this workspace follows the same reading path:
 
-1. Start with the bilingual visual explainer at **[aboudzein.github.io/jisr/architecture/](https://aboudzein.github.io/jisr/architecture/)** (or **[العربية](https://aboudzein.github.io/jisr/ar/architecture/)**).
+1. Start with the bilingual visual explainer at **[aboudzein.github.io/jisr/architecture/](https://aboudzein.github.io/jisr/architecture/)** (or **[Arabic edition](https://aboudzein.github.io/jisr/ar/architecture/)**).
 2. **`crates/<name>/README.md`** — scope, module map, and minimal usage snippet.
 3. **`crates/<name>/docs/CONCEPTS.md`** — first-principles mechanics, invariants, and where the models break.
 4. **`crates/<name>/docs/ADR-*.md`** — why the crate is shaped the way it is and which trade-offs were accepted.

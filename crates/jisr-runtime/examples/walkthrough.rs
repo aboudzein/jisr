@@ -518,7 +518,7 @@ async fn scenario_6_rate_limit_and_auth_quarantine(env: &SimEnv) -> Result<(), B
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     println!("==========================================================================");
-    println!(" Jisr (جسر) — Hybrid Push/Pull Multi-Tenant Ingestion Walkthrough");
+    println!(" Jisr — Hybrid Push/Pull Multi-Tenant Ingestion Walkthrough");
     println!("==========================================================================\n");
 
     let env = setup_environment(Timestamp::from_ymdhms(2026, 12, 6, 9, 0, 0)).await?;

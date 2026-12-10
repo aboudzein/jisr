@@ -32,7 +32,7 @@ const themeLabel = lang === 'ar' ? 'تبديل المظهر اللوني' : 'Swi
 <header class="site-header">
   <a class="site-name" href={brandHref}>
     <span>{SITE.shortTitle}</span>
-    <span class="arabic-mark" lang="ar" dir="rtl">{SITE.arabicTitle}</span>
+    {lang === 'ar' && <span class="arabic-mark" lang="ar" dir="rtl">{SITE.arabicTitle}</span>}
   </a>
   <nav aria-label={navLabel}>
     {

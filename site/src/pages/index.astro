@@ -89,19 +89,13 @@ const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
 <Base lang="en" alternates={{ en: enUrl, ar: arUrl }}>
   <section class="intro">
     <div class="intro-top">
-      <h1>
-        <span>Jisr</span>
-        <span class="arabic-heading" lang="ar" dir="rtl">جسر</span>
-      </h1>
+      <h1>Jisr</h1>
       <LangSwitch lang="en" enHref={withBase('/')} arHref={withBase('/ar/')} />
     </div>
     <div class="epigraph">
-      <p class="epigraph-ar" lang="ar" dir="rtl">
-        الجِسر: ما يُوصَل به بين ضفّتين فيُعبر على ثِقة إلى البُنيان
-      </p>
       <p class="epigraph-en">
         <em>Jisr</em> — a sound bridge joining two banks, the full-I/O connector sibling to{' '}
-        <a href={SITE.bunyan}>Bunyan (<em>بُنيان</em>)</a>, carrying external signals cleanly into agent structures.
+        <a href={SITE.bunyan}>Bunyan</a>, carrying external signals cleanly into agent structures.
       </p>
     </div>
     <p>
@@ -112,7 +106,7 @@ const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
     </p>
     <p class="muted">
       <a href={withBase('/architecture/')}>Read the 6-component architecture deep-dive →</a> ·{' '}
-      <a href={withBase('/ar/architecture/')} lang="ar" dir="rtl">اقرأ بالعربية ←</a> ·{' '}
+      <a href={withBase('/ar/architecture/')} hreflang="ar">Arabic edition →</a> ·{' '}
       <a href={withBase('/glossary/')}>Bilingual Glossary (20 terms)</a> ·{' '}
       <a href={SITE.github}>GitHub repository</a>
     </p>
@@ -124,7 +118,7 @@ const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
       <li class="module-card">
         <div class="module-card-head">
           <span class="module-name">Jisr 6-Component Architecture</span>
-          <span class="badge">EN &amp; العربية</span>
+          <span class="badge">EN / AR</span>
         </div>
         <p class="module-desc">
           Starts with a concrete laptop-sleep + 2-replica lease-contention trace before walking through all 6 Jisr
@@ -132,7 +126,7 @@ const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
         </p>
         <div class="module-links">
           <a href={withBase('/architecture/')}>Read English explainer →</a>
-          <a href={withBase('/ar/architecture/')} lang="ar" dir="rtl">اقرأ الشرح بالعربية ←</a>
+          <a href={withBase('/ar/architecture/')} hreflang="ar">Arabic edition →</a>
           <a href={withBase('/glossary/')}>Technical Glossary</a>
         </div>
       </li>

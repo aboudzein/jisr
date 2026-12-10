@@ -16,7 +16,7 @@ import LeaseFencingSvg from '../../components/diagrams/LeaseFencingSvg.astro';
 import HealthCircuitBreakerSvg from '../../components/diagrams/HealthCircuitBreakerSvg.astro';
 import ReadWriteSeparationSvg from '../../components/diagrams/ReadWriteSeparationSvg.astro';
 
-**Jisr** (*جسر* — a sound bridge joining two banks) is the full-I/O connector sibling to [`Bunyan`](https://aboudzein.github.io/bunyan/) (*بُنيان*). While `Bunyan` keeps its domain cores pure and zero-I/O (entity resolution in `bunyan-ground`, belief revision in `bunyan-revision`, salience gating in `bunyan-wake`), something still has to talk to the messy outside world—handling OAuth tokens, dropped webhooks, laptop sleep gaps, HTTP `429` cooldowns, multi-replica locking, and crash recovery without duplicating or losing messages.
+**Jisr** (a sound bridge joining two banks) is the full-I/O connector sibling to [`Bunyan`](https://aboudzein.github.io/bunyan/). While `Bunyan` keeps its domain cores pure and zero-I/O (entity resolution in `bunyan-ground`, belief revision in `bunyan-revision`, salience gating in `bunyan-wake`), something still has to talk to the messy outside world—handling OAuth tokens, dropped webhooks, laptop sleep gaps, HTTP `429` cooldowns, multi-replica locking, and crash recovery without duplicating or losing messages.
 
 Jisr does that heavy lifting across three live crates: a pure zero-I/O contracts core ([`jisr-core`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-core)), an async Tokio orchestration engine ([`jisr-runtime`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-runtime)), and a WAL-mode SQLite persistence adapter ([`jisr-sqlite`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-sqlite)).
 
@@ -410,5 +410,5 @@ $$
 
 - **Read the live crates:** [`jisr-core`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-core) · [`jisr-runtime`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-runtime) · [`jisr-sqlite`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-sqlite)
 - **Run the simulation:** `cargo run -p jisr-runtime --example walkthrough`
-- **Browse all 20 concepts:** [Bilingual Technical Glossary (EN / العربية)](/jisr/glossary/)
-- **Continue downstream:** [Bunyan (*بُنيان*) Architecture Explainers →](https://aboudzein.github.io/bunyan/)
+- **Browse all 20 concepts:** [Bilingual Technical Glossary (EN / AR)](/jisr/glossary/)
+- **Continue downstream:** [Bunyan Architecture Explainers →](https://aboudzein.github.io/bunyan/)

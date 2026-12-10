@@ -1,7 +1,7 @@
 //! # `jisr-core`
 //!
 //! **Pure zero-I/O connector contracts and canonical signal primitives** for the
-//! Jisr (`جسر`) ecosystem.
+//! Jisr ecosystem.
 //!
 //! `jisr-core` deliberately depends only on `serde`, `serde_json`, and
 //! `thiserror` — zero `tokio`, zero SQLite, zero HTTP clients. Every

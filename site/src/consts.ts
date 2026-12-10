@@ -1,5 +1,5 @@
 export const SITE = {
-  title: 'Jisr — جسر',
+  title: 'Jisr',
   shortTitle: 'Jisr',
   arabicTitle: 'جسر',
   description:

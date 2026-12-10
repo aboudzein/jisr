@@ -75,9 +75,6 @@ const arUrl = `${SITE_ORIGIN}${withBase('/ar/glossary/')}`;
             <h2 class="glossary-card-title">
               <a href={withBase(`/glossary/${entry.id}/`)}>{entry.data.en.title}</a>
             </h2>
-            <span class="glossary-counterpart" lang="ar" dir="rtl">
-              {entry.data.ar.title}
-            </span>
           </div>
           <p class="glossary-intuition" set:html={renderInlineFormatting(entry.data.en.short_intuition)} />
           <p class="glossary-example">

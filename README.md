@@ -17,10 +17,13 @@ Read the visual explainer, 6-component architecture deep-dive, and bilingual glo
 | [`jisr-runtime`](crates/jisr-runtime) | **Live** | Async Tokio ingestion engine: hybrid push-hint + cursor-pull, lease fencing, commit-after-persist dedupe, backoff, `InMemory*` stores & simulation | [jisr.craftnotes.dev/architecture/](https://jisr.craftnotes.dev/architecture/) |
 | [`jisr-sqlite`](crates/jisr-sqlite) | **Live** | Bundled SQLite adapter (`rusqlite`): WAL mode, versioned `schema_migrations`, multi-tenant `(scope, connection_id)` isolation for `StateStore` & `EventSink` | [jisr.craftnotes.dev/architecture/](https://jisr.craftnotes.dev/architecture/) |
 | [`jisr-github`](crates/jisr-github) | **Live** | Inbound-only GitHub connector: constant-time `X-Hub-Signature-256` webhook verification + ETag/`If-Modified-Since`/rate-limit-aware REST v3 cursor poller | [jisr.craftnotes.dev/architecture/](https://jisr.craftnotes.dev/architecture/) |
-| `jisr-postgres` | Planned | Multi-tenant Postgres backend implementing `StateStore`, `SecretStore`, and `EventSink` with row-level tenant isolation | — |
-| `jisr-mcp` | Planned | Model Context Protocol connector adapter bridging external MCP servers via `McpOAuth` into canonical `SignalEvent` streams | — |
-| `jisr-gmail` | Planned | Gmail History API push-hint + incremental cursor connector with `OAuth2Pkce` onboarding | — |
-| `jisr-slack` | Planned | Slack Events API + Conversations history backfill connector | — |
+| [`jisr-postgres`](crates/jisr-postgres) | **Live** | Multi-tenant Postgres backend (`sqlx`) with isolated schema migrations, `FOR UPDATE SKIP LOCKED` leases, `EventSink`, and `OAuthTokenStore` | [jisr.craftnotes.dev/architecture/](https://jisr.craftnotes.dev/architecture/) |
+| [`jisr-oauth`](crates/jisr-oauth) | **Live** | OAuth 2.0 PKCE + token lifecycle manager, AES-256-GCM envelope cipher, single-flight refresh locking, and scope narrowing | — |
+| [`jisr-gmail`](crates/jisr-gmail) | **Live** | Gmail History API + Pub/Sub push-hint connector with 404 backfill recovery, watch renewal, and RFC 2822 send/reply actions | — |
+| [`jisr-google-calendar`](crates/jisr-google-calendar) | **Live** | Google Calendar `syncToken` incremental connector with 410 resync recovery and event create/update/cancel actions | — |
+| [`jisr-outlook`](crates/jisr-outlook) | **Live** | Microsoft Graph Mail/Calendar delta connector with subscription `clientState` validation, upload sessions, and idempotent draft/send | — |
+| [`jisr-slack`](crates/jisr-slack) | **Live** | Slack Events API HMAC-SHA256 webhook verification, Conversations history/replies backfill, and `chat.postMessage` actions | — |
+| [`jisr-mcp`](crates/jisr-mcp) | **Live** | Streamable HTTP MCP client connector with `Mcp-Session-Id` handshake, auto-reinit, schema-cached `tools/list`, SSE parsing, and `tools/call` | — |
 | `jisr-whatsapp` | Planned | WhatsApp bridge connector with `QrCode` pairing and media attachment references | — |
 | `jisr-macos` | Planned | Local macOS bridge (Mail, Messages, Calendar, Notes) using `LocalPermission` onboarding | — |
 | `jisr-bunyan` | Planned | Zero-glue `EventSink` bridge mapping `SignalEvent` and `ExternalIdentity` into `bunyan-wake` and `bunyan-ground` (`ExternalKey`) | — |

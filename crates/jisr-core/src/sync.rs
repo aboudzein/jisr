@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::signal::SignalEvent;
+use crate::error::CoreError;
+use crate::signal::{AttachmentRef, SignalEvent};
 use crate::tenant::TenantKey;
 use crate::time::Timestamp;
 
@@ -224,6 +225,23 @@ pub enum RetryDirective {
     Fatal,
 }
 
+/// Attachment supplied with an outbound [`ActionRequest`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ActionAttachment {
+    /// Small attachment carried inline as a `Base64`-encoded payload.
+    Inline {
+        /// Attachment filename shown to recipients.
+        filename: String,
+        /// `MIME` media type (for example `"application/pdf"`).
+        mime_type: String,
+        /// Standard `Base64`-encoded payload bytes.
+        data_base64: String,
+    },
+    /// Lazy attachment pointer resolved through an [`AttachmentResolver`](crate::AttachmentResolver).
+    Reference(AttachmentRef),
+}
+
 /// Idempotent outbound action request dispatched to an [`ActionConnector`](crate::ActionConnector).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ActionRequest {
@@ -233,8 +251,11 @@ pub struct ActionRequest {
     pub idempotency_key: String,
     /// Provider action verb (for example `"send_message"`, `"create_draft"`, `"post_reply"`).
     pub action: String,
-    /// Structured JSON payload for the action verb.
+    /// Structured `JSON` payload for the action verb.
     pub payload: Value,
+    /// Optional outbound attachments carried inline or by lazy reference.
+    #[serde(default)]
+    pub attachments: Vec<ActionAttachment>,
 }
 
 impl ActionRequest {
@@ -250,7 +271,15 @@ impl ActionRequest {
             idempotency_key: idempotency_key.into(),
             action: action.into(),
             payload,
+            attachments: Vec::new(),
         }
+    }
+
+    /// Appends an [`ActionAttachment`] to this outbound request.
+    #[must_use]
+    pub fn with_attachment(mut self, attachment: ActionAttachment) -> Self {
+        self.attachments.push(attachment);
+        self
     }
 }
 
@@ -259,7 +288,7 @@ impl ActionRequest {
 pub struct ActionReceipt {
     /// Provider-assigned identifier for the created/updated remote object, if any.
     pub external_id: Option<String>,
-    /// UTC timestamp when the action completed.
+    /// `UTC` timestamp when the action completed.
     pub completed_at_utc: Timestamp,
     /// Additional provider receipt fields.
     pub metadata: BTreeMap<String, Value>,
@@ -273,5 +302,138 @@ impl ActionReceipt {
             completed_at_utc,
             metadata: BTreeMap::new(),
         }
+    }
+}
+
+/// Persisted push-watch or webhook subscription state for one [`TenantKey`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WatchState {
+    /// Provider-assigned watch or subscription identifier.
+    pub watch_id: String,
+    /// Optional upstream resource path or topic bound to the watch.
+    pub resource_id: Option<String>,
+    /// `UTC` timestamp when the watch expires if not renewed.
+    pub expires_at_utc: Timestamp,
+    /// `UTC` timestamp when the watch was created or most recently renewed.
+    pub renewed_at_utc: Timestamp,
+    /// Additional provider-specific metadata (for example client state or topic).
+    #[serde(default)]
+    pub metadata: BTreeMap<String, Value>,
+}
+
+impl WatchState {
+    /// Constructs a [`WatchState`] with empty resource identifier and metadata.
+    pub fn new(
+        watch_id: impl Into<String>,
+        expires_at_utc: Timestamp,
+        renewed_at_utc: Timestamp,
+    ) -> Self {
+        Self {
+            watch_id: watch_id.into(),
+            resource_id: None,
+            expires_at_utc,
+            renewed_at_utc,
+            metadata: BTreeMap::new(),
+        }
+    }
+
+    /// Sets the upstream resource or topic identifier associated with this watch.
+    #[must_use]
+    pub fn with_resource_id(mut self, resource_id: impl Into<String>) -> Self {
+        self.resource_id = Some(resource_id.into());
+        self
+    }
+
+    /// Inserts a provider-specific metadata entry.
+    #[must_use]
+    pub fn with_metadata(mut self, key: impl Into<String>, value: Value) -> Self {
+        self.metadata.insert(key.into(), value);
+        self
+    }
+
+    /// Returns `true` when the watch will expire at or before `deadline`.
+    pub const fn is_expiring_by(&self, deadline: Timestamp) -> bool {
+        self.expires_at_utc.is_expired_at(deadline)
+    }
+
+    /// Validates that `watch_id` is non-empty and not whitespace-only.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::EmptyField`] if `watch_id` is blank.
+    pub fn validate(&self) -> Result<(), CoreError> {
+        if self.watch_id.trim().is_empty() {
+            return Err(CoreError::EmptyField("watch.watch_id"));
+        }
+        Ok(())
+    }
+}
+
+/// Multi-tenant registry metadata associating a [`TenantKey`] with a connector and optional owner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectionMeta {
+    /// Tenant connection identity (`scope`, `connection_id`).
+    pub tenant: TenantKey,
+    /// Registered connector manifest `id` (for example `"gmail"` or `"slack"`).
+    pub connector_id: String,
+    /// Optional user/owner identifier within `tenant.scope` (`None` for workspace-wide connections).
+    pub owner_id: Option<String>,
+    /// Optional human-readable account label (for example email address or workspace name).
+    pub account_label: Option<String>,
+    /// Whether synchronization and actions are enabled for this connection.
+    pub enabled: bool,
+    /// `UTC` timestamp of the last metadata update.
+    pub updated_at_utc: Timestamp,
+}
+
+impl ConnectionMeta {
+    /// Constructs an enabled [`ConnectionMeta`] without owner or display label.
+    pub fn new(
+        tenant: TenantKey,
+        connector_id: impl Into<String>,
+        updated_at_utc: Timestamp,
+    ) -> Self {
+        Self {
+            tenant,
+            connector_id: connector_id.into(),
+            owner_id: None,
+            account_label: None,
+            enabled: true,
+            updated_at_utc,
+        }
+    }
+
+    /// Sets an optional owner/user identifier inside `tenant.scope`.
+    #[must_use]
+    pub fn with_owner_id(mut self, owner_id: impl Into<String>) -> Self {
+        self.owner_id = Some(owner_id.into());
+        self
+    }
+
+    /// Sets an optional human-readable account label.
+    #[must_use]
+    pub fn with_account_label(mut self, account_label: impl Into<String>) -> Self {
+        self.account_label = Some(account_label.into());
+        self
+    }
+
+    /// Sets whether this connection is administratively enabled.
+    #[must_use]
+    pub const fn with_enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// Validates that `tenant` and `connector_id` are non-empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::EmptyField`] if `tenant` or `connector_id` is blank.
+    pub fn validate(&self) -> Result<(), CoreError> {
+        self.tenant.validate()?;
+        if self.connector_id.trim().is_empty() {
+            return Err(CoreError::EmptyField("connection.connector_id"));
+        }
+        Ok(())
     }
 }

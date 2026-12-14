@@ -27,7 +27,7 @@
 //! use jisr_sqlite::SqliteStore;
 //!
 //! let store = SqliteStore::open_in_memory()?;
-//! assert_eq!(store.schema_version()?, 1);
+//! assert_eq!(store.schema_version()?, 2);
 //! assert!(store.foreign_keys_enabled()?);
 //!
 //! let tenant = TenantKey::new(ScopeId::owner(), "gmail-primary");

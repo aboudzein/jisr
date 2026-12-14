@@ -23,6 +23,10 @@ pub struct RuntimeConfig {
     pub backoff: BackoffPolicy,
     /// Scheduler loop wake granularity in milliseconds.
     pub tick_interval_ms: u64,
+    /// Minimum remaining watch lifetime (seconds) before triggering proactive renewal.
+    pub watch_renew_lead_secs: u64,
+    /// Interval in seconds between scheduled push-watch expiry checks in [`JisrRuntime::run`](crate::JisrRuntime::run).
+    pub watch_check_interval_secs: u64,
 }
 
 impl RuntimeConfig {
@@ -46,6 +50,8 @@ impl Default for RuntimeConfig {
             max_pages_per_sync: 32,
             backoff: BackoffPolicy::default(),
             tick_interval_ms: 50,
+            watch_renew_lead_secs: 86_400,
+            watch_check_interval_secs: 3_600,
         }
     }
 }
@@ -57,6 +63,8 @@ pub struct ConnectionBinding {
     pub tenant: TenantKey,
     /// Manifest `id` of the connector implementation serving this connection.
     pub connector_id: String,
+    /// Optional user/owner identifier within `tenant.scope` (`None` for workspace-wide connections).
+    pub owner_id: Option<String>,
     /// Administrative enable flag (`false` keeps health at `HealthStatus::Off`).
     pub enabled: bool,
 }
@@ -67,8 +75,16 @@ impl ConnectionBinding {
         Self {
             tenant,
             connector_id: connector_id.into(),
+            owner_id: None,
             enabled: true,
         }
+    }
+
+    /// Associates an optional per-user owner identifier with this connection binding.
+    #[must_use]
+    pub fn with_owner_id(mut self, owner_id: impl Into<String>) -> Self {
+        self.owner_id = Some(owner_id.into());
+        self
     }
 
     /// Sets whether this connection is enabled (`true`) or disabled (`false`).

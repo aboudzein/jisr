@@ -71,7 +71,50 @@ CREATE INDEX IF NOT EXISTS idx_jisr_events_scope_thread
     ON jisr_events (scope, thread_key);
 ";
 
-const MIGRATIONS: &[(i64, &str, &str)] = &[(1, "initial_jisr_schema", MIGRATION_V1_SQL)];
+const MIGRATION_V2_SQL: &str = r"
+CREATE TABLE IF NOT EXISTS jisr_watches (
+    scope TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    watch_id TEXT NOT NULL,
+    resource_id TEXT,
+    expires_at_utc INTEGER NOT NULL,
+    renewed_at_utc INTEGER NOT NULL,
+    metadata_json TEXT NOT NULL,
+    PRIMARY KEY (scope, connection_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_jisr_watches_expires
+    ON jisr_watches (expires_at_utc);
+
+CREATE TABLE IF NOT EXISTS jisr_action_receipts (
+    scope TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    external_id TEXT,
+    completed_at_utc INTEGER NOT NULL,
+    metadata_json TEXT NOT NULL,
+    PRIMARY KEY (scope, connection_id, idempotency_key)
+);
+
+CREATE TABLE IF NOT EXISTS jisr_connections (
+    scope TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    connector_id TEXT NOT NULL,
+    owner_id TEXT,
+    account_label TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    updated_at_utc INTEGER NOT NULL,
+    PRIMARY KEY (scope, connection_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_jisr_connections_scope_owner
+    ON jisr_connections (scope, owner_id);
+";
+
+const MIGRATIONS: &[(i64, &str, &str)] = &[
+    (1, "initial_jisr_schema", MIGRATION_V1_SQL),
+    (2, "watches_actions_and_connections", MIGRATION_V2_SQL),
+];
 
 pub(crate) fn configure_connection(conn: &Connection) -> Result<(), StoreError> {
     conn.execute_batch(

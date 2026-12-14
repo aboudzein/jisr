@@ -6,9 +6,9 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use jisr_core::{
-    AttachmentRef, BoxFuture, ConnectionHealth, Cursor, EventSink, ExternalIdentity, HealthStatus,
-    Lease, ScopeId, SignalEvent, SignalKind, SinkError, StateStore, StoreError, TenantKey,
-    Timestamp,
+    ActionReceipt, AttachmentRef, BoxFuture, ConnectionHealth, ConnectionMeta, Cursor, EventSink,
+    ExternalIdentity, HealthStatus, Lease, ScopeId, SignalEvent, SignalKind, SinkError, StateStore,
+    StoreError, TenantKey, Timestamp, WatchState,
 };
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde_json::Value;
@@ -530,6 +530,258 @@ impl SqliteStore {
             .map_err(|err| SinkError::Backend(err.to_string()))?;
         Ok(())
     }
+
+    fn put_cursor_fenced_sync(
+        &self,
+        tenant: &TenantKey,
+        lease: &Lease,
+        cursor: &Cursor,
+    ) -> Result<(), StoreError> {
+        tenant.validate()?;
+        let expected_token = i64::try_from(lease.fencing_token)
+            .map_err(|err| StoreError::Backend(format!("fencing token overflow: {err}")))?;
+        let mut conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .db_err()?;
+
+        let held: Option<i64> = tx
+            .query_row(
+                "SELECT 1
+                 FROM jisr_leases
+                 WHERE scope = ?1 AND connection_id = ?2
+                   AND owner_id = ?3 AND fencing_token = ?4
+                   AND expires_at_utc != 0",
+                params![
+                    tenant.scope.as_str(),
+                    tenant.connection_id,
+                    lease.owner_id,
+                    expected_token,
+                ],
+                |row| row.get(0),
+            )
+            .optional()
+            .db_err()?;
+
+        if held.is_none() {
+            return Err(StoreError::LeaseLost {
+                tenant: tenant.clone(),
+                expected_token: lease.fencing_token,
+            });
+        }
+
+        tx.execute(
+            "INSERT INTO jisr_cursors (scope, connection_id, token, updated_at_utc)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(scope, connection_id) DO UPDATE SET
+                 token = excluded.token,
+                 updated_at_utc = excluded.updated_at_utc",
+            params![
+                tenant.scope.as_str(),
+                tenant.connection_id,
+                cursor.token,
+                cursor.updated_at_utc.unix_secs(),
+            ],
+        )
+        .db_err()?;
+
+        tx.commit().db_err()?;
+        Ok(())
+    }
+
+    fn get_watch_sync(&self, tenant: &TenantKey) -> Result<Option<WatchState>, StoreError> {
+        tenant.validate()?;
+        let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+        let row: Option<(String, Option<String>, i64, i64, String)> = conn
+            .query_row(
+                "SELECT watch_id, resource_id, expires_at_utc, renewed_at_utc, metadata_json
+                 FROM jisr_watches
+                 WHERE scope = ?1 AND connection_id = ?2",
+                params![tenant.scope.as_str(), tenant.connection_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()
+            .db_err()?;
+        row.map(
+            |(watch_id, resource_id, expires_at, renewed_at, metadata_json)| {
+                let metadata: BTreeMap<String, Value> =
+                    serde_json::from_str(&metadata_json).json_err()?;
+                Ok(WatchState {
+                    watch_id,
+                    resource_id,
+                    expires_at_utc: Timestamp::from_unix_secs(expires_at),
+                    renewed_at_utc: Timestamp::from_unix_secs(renewed_at),
+                    metadata,
+                })
+            },
+        )
+        .transpose()
+    }
+
+    fn put_watch_sync(&self, tenant: &TenantKey, watch: &WatchState) -> Result<(), StoreError> {
+        tenant.validate()?;
+        watch.validate()?;
+        let metadata_json = serde_json::to_string(&watch.metadata).json_err()?;
+        let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+        conn.execute(
+            "INSERT INTO jisr_watches (
+                scope, connection_id, watch_id, resource_id, expires_at_utc,
+                renewed_at_utc, metadata_json
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(scope, connection_id) DO UPDATE SET
+                watch_id = excluded.watch_id,
+                resource_id = excluded.resource_id,
+                expires_at_utc = excluded.expires_at_utc,
+                renewed_at_utc = excluded.renewed_at_utc,
+                metadata_json = excluded.metadata_json",
+            params![
+                tenant.scope.as_str(),
+                tenant.connection_id,
+                watch.watch_id,
+                watch.resource_id,
+                watch.expires_at_utc.unix_secs(),
+                watch.renewed_at_utc.unix_secs(),
+                metadata_json,
+            ],
+        )
+        .db_err()?;
+        Ok(())
+    }
+
+    fn delete_watch_sync(&self, tenant: &TenantKey) -> Result<(), StoreError> {
+        tenant.validate()?;
+        let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+        conn.execute(
+            "DELETE FROM jisr_watches WHERE scope = ?1 AND connection_id = ?2",
+            params![tenant.scope.as_str(), tenant.connection_id],
+        )
+        .db_err()?;
+        Ok(())
+    }
+
+    fn get_action_receipt_sync(
+        &self,
+        tenant: &TenantKey,
+        idempotency_key: &str,
+    ) -> Result<Option<ActionReceipt>, StoreError> {
+        tenant.validate()?;
+        let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+        let row: Option<(Option<String>, i64, String)> = conn
+            .query_row(
+                "SELECT external_id, completed_at_utc, metadata_json
+                 FROM jisr_action_receipts
+                 WHERE scope = ?1 AND connection_id = ?2 AND idempotency_key = ?3",
+                params![tenant.scope.as_str(), tenant.connection_id, idempotency_key],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .db_err()?;
+        row.map(|(external_id, completed_at, metadata_json)| {
+            let metadata: BTreeMap<String, Value> =
+                serde_json::from_str(&metadata_json).json_err()?;
+            Ok(ActionReceipt {
+                external_id,
+                completed_at_utc: Timestamp::from_unix_secs(completed_at),
+                metadata,
+            })
+        })
+        .transpose()
+    }
+
+    fn put_action_receipt_sync(
+        &self,
+        tenant: &TenantKey,
+        idempotency_key: &str,
+        receipt: &ActionReceipt,
+    ) -> Result<(), StoreError> {
+        tenant.validate()?;
+        let metadata_json = serde_json::to_string(&receipt.metadata).json_err()?;
+        let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+        conn.execute(
+            "INSERT INTO jisr_action_receipts (
+                scope, connection_id, idempotency_key, external_id,
+                completed_at_utc, metadata_json
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(scope, connection_id, idempotency_key) DO NOTHING",
+            params![
+                tenant.scope.as_str(),
+                tenant.connection_id,
+                idempotency_key,
+                receipt.external_id,
+                receipt.completed_at_utc.unix_secs(),
+                metadata_json,
+            ],
+        )
+        .db_err()?;
+        Ok(())
+    }
+
+    fn put_connection_meta_sync(&self, meta: &ConnectionMeta) -> Result<(), StoreError> {
+        meta.validate()?;
+        let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+        conn.execute(
+            "INSERT INTO jisr_connections (
+                scope, connection_id, connector_id, owner_id,
+                account_label, enabled, updated_at_utc
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(scope, connection_id) DO UPDATE SET
+                connector_id = excluded.connector_id,
+                owner_id = excluded.owner_id,
+                account_label = excluded.account_label,
+                enabled = excluded.enabled,
+                updated_at_utc = excluded.updated_at_utc",
+            params![
+                meta.tenant.scope.as_str(),
+                meta.tenant.connection_id,
+                meta.connector_id,
+                meta.owner_id,
+                meta.account_label,
+                i64::from(meta.enabled),
+                meta.updated_at_utc.unix_secs(),
+            ],
+        )
+        .db_err()?;
+        Ok(())
+    }
+
+    fn get_connection_meta_sync(
+        &self,
+        tenant: &TenantKey,
+    ) -> Result<Option<ConnectionMeta>, StoreError> {
+        tenant.validate()?;
+        let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+        conn.query_row(
+            "SELECT scope, connection_id, connector_id, owner_id,
+                    account_label, enabled, updated_at_utc
+             FROM jisr_connections
+             WHERE scope = ?1 AND connection_id = ?2",
+            params![tenant.scope.as_str(), tenant.connection_id],
+            decode_connection_row,
+        )
+        .optional()
+        .db_err()
+    }
+
+    fn list_connections_sync(&self, scope: &ScopeId) -> Result<Vec<ConnectionMeta>, StoreError> {
+        let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut stmt = conn
+            .prepare(
+                "SELECT scope, connection_id, connector_id, owner_id,
+                        account_label, enabled, updated_at_utc
+                 FROM jisr_connections
+                 WHERE scope = ?1
+                 ORDER BY connection_id ASC",
+            )
+            .db_err()?;
+        let rows = stmt
+            .query_map(params![scope.as_str()], decode_connection_row)
+            .db_err()?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item.db_err()?);
+        }
+        Ok(list)
+    }
 }
 
 impl StateStore for SqliteStore {
@@ -610,6 +862,80 @@ impl StateStore for SqliteStore {
     ) -> BoxFuture<'a, Result<(), StoreError>> {
         Box::pin(std::future::ready(self.put_health_sync(tenant, health)))
     }
+
+    fn put_cursor_fenced<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        lease: &'a Lease,
+        cursor: &'a Cursor,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        Box::pin(std::future::ready(
+            self.put_cursor_fenced_sync(tenant, lease, cursor),
+        ))
+    }
+
+    fn get_watch<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+    ) -> BoxFuture<'a, Result<Option<WatchState>, StoreError>> {
+        Box::pin(std::future::ready(self.get_watch_sync(tenant)))
+    }
+
+    fn put_watch<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        watch: &'a WatchState,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        Box::pin(std::future::ready(self.put_watch_sync(tenant, watch)))
+    }
+
+    fn delete_watch<'a>(&'a self, tenant: &'a TenantKey) -> BoxFuture<'a, Result<(), StoreError>> {
+        Box::pin(std::future::ready(self.delete_watch_sync(tenant)))
+    }
+
+    fn get_action_receipt<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        idempotency_key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<ActionReceipt>, StoreError>> {
+        Box::pin(std::future::ready(
+            self.get_action_receipt_sync(tenant, idempotency_key),
+        ))
+    }
+
+    fn put_action_receipt<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        idempotency_key: &'a str,
+        receipt: &'a ActionReceipt,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        Box::pin(std::future::ready(self.put_action_receipt_sync(
+            tenant,
+            idempotency_key,
+            receipt,
+        )))
+    }
+
+    fn put_connection_meta<'a>(
+        &'a self,
+        meta: &'a ConnectionMeta,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        Box::pin(std::future::ready(self.put_connection_meta_sync(meta)))
+    }
+
+    fn get_connection_meta<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+    ) -> BoxFuture<'a, Result<Option<ConnectionMeta>, StoreError>> {
+        Box::pin(std::future::ready(self.get_connection_meta_sync(tenant)))
+    }
+
+    fn list_connections<'a>(
+        &'a self,
+        scope: &'a ScopeId,
+    ) -> BoxFuture<'a, Result<Vec<ConnectionMeta>, StoreError>> {
+        Box::pin(std::future::ready(self.list_connections_sync(scope)))
+    }
 }
 
 impl EventSink for SqliteStore {
@@ -670,6 +996,24 @@ fn decode_event_row(row: &Row<'_>) -> rusqlite::Result<Result<SignalEvent, Store
     })();
 
     Ok(parsed)
+}
+
+fn decode_connection_row(row: &Row<'_>) -> rusqlite::Result<ConnectionMeta> {
+    let scope: String = row.get(0)?;
+    let connection_id: String = row.get(1)?;
+    let connector_id: String = row.get(2)?;
+    let owner_id: Option<String> = row.get(3)?;
+    let account_label: Option<String> = row.get(4)?;
+    let enabled: i64 = row.get(5)?;
+    let updated_at: i64 = row.get(6)?;
+    Ok(ConnectionMeta {
+        tenant: TenantKey::new(scope, connection_id),
+        connector_id,
+        owner_id,
+        account_label,
+        enabled: enabled != 0,
+        updated_at_utc: Timestamp::from_unix_secs(updated_at),
+    })
 }
 
 fn decode_health_row(row: &Row<'_>) -> rusqlite::Result<ConnectionHealth> {

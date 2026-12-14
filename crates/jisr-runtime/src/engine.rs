@@ -6,13 +6,15 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use jisr_core::{
-    ConnectionHealth, ConnectorError, ConnectorManifest, CoreError, Cursor, EventSink,
-    ExternalIdentity, HealthStatus, IngestConnector, Lease, PushHint, SecretStore, SignalEvent,
-    SinkError, StateStore, StoreError, SyncBatch, TenantKey, Timestamp,
+    ActionConnector, ActionRequest, ConnectionHealth, ConnectorError, ConnectorManifest, CoreError,
+    Cursor, EventSink, ExternalIdentity, HealthStatus, IngestConnector, Lease, PushHint,
+    SecretStore, SignalEvent, SinkError, StateStore, StoreError, SyncBatch, TenantKey, Timestamp,
+    WatchConnector, WatchState,
 };
 use thiserror::Error;
 use tokio::sync::{mpsc, watch};
 
+use crate::actions::{ActionError, ActionOutcome, execute_action_with};
 use crate::backoff::compute_retry_delay;
 use crate::clock::{Clock, SystemClock};
 use crate::config::{ConnectionBinding, RuntimeConfig};
@@ -48,6 +50,35 @@ pub enum RuntimeError {
     /// Underlying [`EventSink`] operation failed.
     #[error(transparent)]
     Sink(#[from] SinkError),
+    /// Upstream connector reported a lifecycle or probe error.
+    #[error(transparent)]
+    Connector(#[from] ConnectorError),
+}
+
+/// Result of attempting a push-watch renewal check for one [`TenantKey`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum WatchOutcome {
+    /// Existing persisted watch is still valid beyond the configured renewal lead window.
+    Fresh {
+        /// Active watch state stored for this tenant.
+        watch: WatchState,
+    },
+    /// A new watch was created or an expiring watch was renewed and persisted.
+    Renewed {
+        /// Newly persisted watch state.
+        watch: WatchState,
+    },
+    /// Another worker replica currently holds an unexpired lease for this tenant.
+    LeaseBusy,
+    /// Connection binding is disabled (`enabled = false`).
+    Disabled,
+    /// Connector does not have a registered [`WatchConnector`].
+    Unsupported,
+    /// Upstream `ensure_watch` returned a [`ConnectorError`].
+    Failed {
+        /// Typed error returned by the watch connector.
+        error: ConnectorError,
+    },
 }
 
 /// Result of attempting a single sync turn for one [`TenantKey`].
@@ -89,6 +120,8 @@ pub struct RunSummary {
     pub hints_processed: usize,
     /// Number of scheduled fallback polls executed across bound tenants.
     pub polls_executed: usize,
+    /// Number of push watches created or renewed while running.
+    pub watches_renewed: usize,
     /// Total unique events delivered downstream while running.
     pub events_emitted: usize,
     /// Total duplicate deliveries filtered while running.
@@ -101,7 +134,8 @@ struct PollSchedule {
     next_poll_at: Timestamp,
 }
 
-/// Orchestrates registered [`IngestConnector`]s over pluggable [`StateStore`],
+/// Orchestrates registered [`IngestConnector`], [`WatchConnector`], and
+/// [`ActionConnector`] implementations over pluggable [`StateStore`],
 /// [`SecretStore`], and [`EventSink`] ports.
 pub struct JisrRuntime<S, C, K> {
     config: RuntimeConfig,
@@ -110,6 +144,8 @@ pub struct JisrRuntime<S, C, K> {
     sink: Arc<K>,
     clock: Arc<dyn Clock>,
     connectors: BTreeMap<String, Arc<dyn IngestConnector>>,
+    watch_connectors: BTreeMap<String, Arc<dyn WatchConnector>>,
+    action_connectors: BTreeMap<String, Arc<dyn ActionConnector>>,
     bindings: RwLock<BTreeMap<TenantKey, ConnectionBinding>>,
 }
 
@@ -123,6 +159,14 @@ impl<S, C, K> fmt::Debug for JisrRuntime<S, C, K> {
         f.debug_struct("JisrRuntime")
             .field("worker_id", &self.config.worker_id)
             .field("connectors", &self.connectors.keys().collect::<Vec<_>>())
+            .field(
+                "watch_connectors",
+                &self.watch_connectors.keys().collect::<Vec<_>>(),
+            )
+            .field(
+                "action_connectors",
+                &self.action_connectors.keys().collect::<Vec<_>>(),
+            )
             .field("binding_count", &binding_count)
             .finish_non_exhaustive()
     }
@@ -143,6 +187,8 @@ where
             sink,
             clock: Arc::new(SystemClock),
             connectors: BTreeMap::new(),
+            watch_connectors: BTreeMap::new(),
+            action_connectors: BTreeMap::new(),
             bindings: RwLock::new(BTreeMap::new()),
         }
     }
@@ -185,6 +231,38 @@ where
         Ok(())
     }
 
+    /// Registers a [`WatchConnector`] for automatic lease-fenced push-watch renewal.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RuntimeError::InvalidManifest`] if the connector's manifest has
+    /// blank required fields.
+    pub fn register_watch_connector(
+        &mut self,
+        connector: Arc<dyn WatchConnector>,
+    ) -> Result<(), RuntimeError> {
+        connector.manifest().validate()?;
+        let id = connector.manifest().id.clone();
+        self.watch_connectors.insert(id, connector);
+        Ok(())
+    }
+
+    /// Registers an [`ActionConnector`] for idempotent outbound action execution.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RuntimeError::InvalidManifest`] if the connector's manifest has
+    /// blank required fields.
+    pub fn register_action_connector(
+        &mut self,
+        connector: Arc<dyn ActionConnector>,
+    ) -> Result<(), RuntimeError> {
+        connector.manifest().validate()?;
+        let id = connector.manifest().id.clone();
+        self.action_connectors.insert(id, connector);
+        Ok(())
+    }
+
     /// Binds a [`TenantKey`] to a registered connector ID.
     ///
     /// # Errors
@@ -193,7 +271,10 @@ where
     /// [`RuntimeError::UnknownConnector`] if `binding.connector_id` is not registered.
     pub fn bind_connection(&mut self, binding: ConnectionBinding) -> Result<(), RuntimeError> {
         binding.tenant.validate()?;
-        if !self.connectors.contains_key(&binding.connector_id) {
+        if !self.connectors.contains_key(&binding.connector_id)
+            && !self.watch_connectors.contains_key(&binding.connector_id)
+            && !self.action_connectors.contains_key(&binding.connector_id)
+        {
             return Err(RuntimeError::UnknownConnector {
                 tenant: binding.tenant,
                 connector_id: binding.connector_id,
@@ -348,13 +429,125 @@ where
     ///
     /// Returns [`RuntimeError::UnknownConnection`] or [`RuntimeError::Store`].
     pub async fn health(&self, tenant: &TenantKey) -> Result<ConnectionHealth, RuntimeError> {
-        let (binding, _) = self.lookup_connection(tenant)?;
+        let binding = self.lookup_binding(tenant)?;
         let existing = self.state.get_health(tenant).await?;
         Ok(match existing {
             Some(health) => health,
             None if binding.enabled => ConnectionHealth::ok(None),
             None => ConnectionHealth::off(None),
         })
+    }
+
+    /// Ensures a bound tenant's push watch exists and is not expiring within `watch_renew_lead_secs`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RuntimeError`] if `tenant` is unknown or [`StateStore`] operations fail.
+    pub async fn ensure_watch(&self, tenant: &TenantKey) -> Result<WatchOutcome, RuntimeError> {
+        let binding = self.lookup_binding(tenant)?;
+        if !binding.enabled {
+            return Ok(WatchOutcome::Disabled);
+        }
+        let Some(watch_connector) = self.watch_connectors.get(&binding.connector_id).cloned()
+        else {
+            return Ok(WatchOutcome::Unsupported);
+        };
+
+        let now = self.clock.now();
+        let lead = i64::try_from(self.config.watch_renew_lead_secs).unwrap_or(i64::MAX);
+        let deadline = now.plus_secs(lead);
+
+        if let Some(existing) = self.state.get_watch(tenant).await?
+            && !existing.is_expiring_by(deadline)
+        {
+            return Ok(WatchOutcome::Fresh { watch: existing });
+        }
+
+        let Some(lease) = self
+            .state
+            .acquire_lease(
+                tenant,
+                &self.config.worker_id,
+                now,
+                self.config.lease_ttl_secs,
+            )
+            .await?
+        else {
+            return Ok(WatchOutcome::LeaseBusy);
+        };
+
+        let watch_res = async {
+            let current = self.state.get_watch(tenant).await?;
+            if let Some(existing) = &current
+                && !existing.is_expiring_by(deadline)
+            {
+                return Ok(WatchOutcome::Fresh {
+                    watch: existing.clone(),
+                });
+            }
+
+            match watch_connector
+                .ensure_watch(tenant, current.as_ref(), self.secrets.as_ref())
+                .await
+            {
+                Ok(watch) => {
+                    watch.validate()?;
+                    self.state.put_watch(tenant, &watch).await?;
+                    Ok(WatchOutcome::Renewed { watch })
+                }
+                Err(error) => Ok(WatchOutcome::Failed { error }),
+            }
+        }
+        .await;
+
+        let release_res = self.state.release_lease(&lease).await;
+        match (watch_res, release_res) {
+            (Ok(outcome), Ok(())) => Ok(outcome),
+            (Ok(_), Err(err)) => Err(RuntimeError::Store(err)),
+            (Err(err), _) => Err(err),
+        }
+    }
+
+    /// Cancels an active push watch for `tenant` and deletes persisted watch state.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RuntimeError`] if `tenant` is unknown or upstream/store calls fail.
+    pub async fn stop_watch(&self, tenant: &TenantKey) -> Result<(), RuntimeError> {
+        let binding = self.lookup_binding(tenant)?;
+        if let Some(existing) = self.state.get_watch(tenant).await? {
+            if let Some(watch_connector) = self.watch_connectors.get(&binding.connector_id) {
+                watch_connector
+                    .stop_watch(tenant, &existing, self.secrets.as_ref())
+                    .await?;
+            }
+            self.state.delete_watch(tenant).await?;
+        }
+        Ok(())
+    }
+
+    /// Executes an outbound [`ActionRequest`] through a registered [`ActionConnector`] with
+    /// durable idempotency deduplication.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ActionError`] if validation fails, the connector is not registered, or
+    /// upstream execution / persistence fails.
+    pub async fn execute_action(
+        &self,
+        connector_id: &str,
+        request: &ActionRequest,
+    ) -> Result<ActionOutcome, ActionError> {
+        let Some(connector) = self.action_connectors.get(connector_id) else {
+            return Err(ActionError::UnknownConnector(connector_id.to_owned()));
+        };
+        execute_action_with(
+            connector.as_ref(),
+            request,
+            self.state.as_ref(),
+            self.secrets.as_ref(),
+        )
+        .await
     }
 
     /// Runs the hybrid push-hint + adaptive fallback-poll loop until `shutdown` signals `true`.
@@ -369,6 +562,7 @@ where
     ) -> Result<RunSummary, RuntimeError> {
         let mut summary = RunSummary::default();
         let mut schedules = self.init_schedules();
+        let mut next_watch_check_at = self.clock.now();
         let mut hints_open = true;
         let tick = Duration::from_millis(self.config.tick_interval_ms.max(1));
 
@@ -398,22 +592,25 @@ where
                 }
                 () = tokio::time::sleep(tick) => {
                     self.run_due_polls(&mut schedules, &mut summary).await?;
+                    self.run_due_watch_renewals(&mut next_watch_check_at, &mut summary).await?;
                 }
             }
         }
+    }
+
+    fn lookup_binding(&self, tenant: &TenantKey) -> Result<ConnectionBinding, RuntimeError> {
+        let guard = self.bindings.read().unwrap_or_else(PoisonError::into_inner);
+        guard
+            .get(tenant)
+            .cloned()
+            .ok_or_else(|| RuntimeError::UnknownConnection(tenant.clone()))
     }
 
     fn lookup_connection(
         &self,
         tenant: &TenantKey,
     ) -> Result<(ConnectionBinding, Arc<dyn IngestConnector>), RuntimeError> {
-        let binding = {
-            let guard = self.bindings.read().unwrap_or_else(PoisonError::into_inner);
-            guard
-                .get(tenant)
-                .cloned()
-                .ok_or_else(|| RuntimeError::UnknownConnection(tenant.clone()))?
-        };
+        let binding = self.lookup_binding(tenant)?;
         let connector = self
             .connectors
             .get(&binding.connector_id)
@@ -451,7 +648,7 @@ where
             };
 
             let (page_emitted, page_deduped, next_cursor, has_more) =
-                self.persist_batch(tenant, batch).await?;
+                self.persist_batch(tenant, lease, batch).await?;
             emitted += page_emitted;
             deduped += page_deduped;
             pages += 1;
@@ -483,6 +680,7 @@ where
     async fn persist_batch(
         &self,
         tenant: &TenantKey,
+        lease: &Lease,
         batch: SyncBatch,
     ) -> Result<(usize, usize, Option<Cursor>, bool), RuntimeError> {
         let (fresh_events, fresh_identities, deduped) =
@@ -493,7 +691,7 @@ where
             // Commit-after-persist order:
             // 1) Deliver canonical events downstream.
             // 2) Record seen deduplication keys.
-            // 3) Advance durable cursor below.
+            // 3) Advance durable cursor under lease fencing below.
             self.sink.emit_batch(&fresh_events).await?;
             self.state
                 .mark_seen(tenant, &fresh_identities, self.clock.now())
@@ -501,7 +699,9 @@ where
         }
 
         if let Some(ref next_cursor) = batch.next_cursor {
-            self.state.put_cursor(tenant, next_cursor).await?;
+            self.state
+                .put_cursor_fenced(tenant, lease, next_cursor)
+                .await?;
         }
 
         Ok((emitted, deduped, batch.next_cursor, batch.has_more))
@@ -568,6 +768,7 @@ where
         let guard = self.bindings.read().unwrap_or_else(PoisonError::into_inner);
         guard
             .values()
+            .filter(|b| self.connectors.contains_key(&b.connector_id))
             .map(|b| {
                 (
                     b.tenant.clone(),
@@ -590,7 +791,7 @@ where
             let guard = self.bindings.read().unwrap_or_else(PoisonError::into_inner);
             guard
                 .values()
-                .filter(|b| b.enabled)
+                .filter(|b| b.enabled && self.connectors.contains_key(&b.connector_id))
                 .map(|b| b.tenant.clone())
                 .collect()
         };
@@ -607,6 +808,41 @@ where
             record_outcome_metrics(summary, &outcome);
             self.update_schedule_after_sync(schedules, &tenant, &outcome);
         }
+        Ok(())
+    }
+
+    async fn run_due_watch_renewals(
+        &self,
+        next_watch_check_at: &mut Timestamp,
+        summary: &mut RunSummary,
+    ) -> Result<(), RuntimeError> {
+        if self.watch_connectors.is_empty() {
+            return Ok(());
+        }
+        let now = self.clock.now();
+        if !next_watch_check_at.is_expired_at(now) {
+            return Ok(());
+        }
+        let watch_tenants: Vec<TenantKey> = {
+            let guard = self.bindings.read().unwrap_or_else(PoisonError::into_inner);
+            guard
+                .values()
+                .filter(|b| b.enabled && self.watch_connectors.contains_key(&b.connector_id))
+                .map(|b| b.tenant.clone())
+                .collect()
+        };
+
+        for tenant in watch_tenants {
+            if matches!(
+                self.ensure_watch(&tenant).await?,
+                WatchOutcome::Renewed { .. }
+            ) {
+                summary.watches_renewed += 1;
+            }
+        }
+        let interval =
+            i64::try_from(self.config.watch_check_interval_secs.max(1)).unwrap_or(i64::MAX);
+        *next_watch_check_at = now.plus_secs(interval);
         Ok(())
     }
 

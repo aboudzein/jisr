@@ -15,13 +15,29 @@ jobs:
   rust:
     name: Rust Workspace
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: jisr_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d jisr_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
       - run: cargo fmt --all -- --check
-      - run: cargo test --workspace
+      - env:
+          JISR_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/jisr_test
+        run: cargo test --workspace
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - env:
           RUSTDOCFLAGS: -D warnings

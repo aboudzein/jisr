@@ -982,6 +982,55 @@ dependencies = [
 ]
 
 [[package]]
+name = "jisr-gmail"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "httpdate",
+ "jisr-core",
+ "jisr-runtime",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "url",
+ "wiremock",
+]
+
+[[package]]
+name = "jisr-google-calendar"
+version = "0.1.0"
+dependencies = [
+ "httpdate",
+ "jisr-core",
+ "jisr-runtime",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "url",
+ "wiremock",
+]
+
+[[package]]
+name = "jisr-mcp"
+version = "0.1.0"
+dependencies = [
+ "jisr-core",
+ "jisr-runtime",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
 name = "jisr-oauth"
 version = "0.1.0"
 dependencies = [
@@ -999,6 +1048,26 @@ dependencies = [
  "url",
  "wiremock",
  "zeroize",
+]
+
+[[package]]
+name = "jisr-outlook"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "hex",
+ "httpdate",
+ "jisr-core",
+ "jisr-runtime",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "thiserror",
+ "tokio",
+ "url",
+ "wiremock",
 ]
 
 [[package]]
@@ -1022,6 +1091,26 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "jisr-slack"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "hmac",
+ "httpdate",
+ "jisr-core",
+ "jisr-runtime",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "thiserror",
+ "tokio",
+ "url",
+ "wiremock",
 ]
 
 [[package]]

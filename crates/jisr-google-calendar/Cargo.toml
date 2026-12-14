@@ -1,0 +1,27 @@
+[package]
+name = "jisr-google-calendar"
+description = "Inbound/outbound Google Calendar v3 connector for Jisr supporting syncToken incremental pulls, 410 Gone resync recovery, and event mutations."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+httpdate.workspace = true
+jisr-core = { path = "../jisr-core" }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+jisr-runtime = { path = "../jisr-runtime" }
+tokio.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

@@ -3,10 +3,11 @@
 use std::sync::Arc;
 
 use jisr_core::{
-    ActionReceipt, ActionRequest, AttachmentRef, AuthFlow, Capabilities, ConnectionHealth,
-    ConnectorError, ConnectorManifest, CoreError, Cursor, EventSink, ExternalIdentity,
-    HealthStatus, Lease, PushHint, RetryDirective, ScopeId, SecretError, SignalEvent, SignalKind,
-    SinkError, StoreError, SyncBatch, TenantKey, Timestamp,
+    ActionAttachment, ActionReceipt, ActionRequest, AttachmentRef, AuthFlow, Capabilities,
+    ConnectionHealth, ConnectionMeta, ConnectorError, ConnectorManifest, CoreError, Cursor,
+    EventSink, ExternalIdentity, HealthStatus, Lease, PushHint, RetryDirective, ScopeId,
+    SecretError, SignalEvent, SignalKind, SinkError, StoreError, SyncBatch, TenantKey, Timestamp,
+    WatchState,
 };
 use serde_json::json;
 
@@ -178,10 +179,51 @@ fn sync_types_health_and_errors_roundtrip() {
         "idem-1",
         "create_draft",
         json!({"to": "bob"}),
-    );
+    )
+    .with_attachment(ActionAttachment::Inline {
+        filename: "spec.txt".to_owned(),
+        mime_type: "text/plain".to_owned(),
+        data_base64: "aGVsbG8=".to_owned(),
+    })
+    .with_attachment(ActionAttachment::Reference(
+        AttachmentRef::new("att-9", "application/pdf").with_locator("gmail://m1/att-9"),
+    ));
     let receipt = ActionReceipt::new(Some("draft-77".to_owned()), now);
     assert_eq!(req.idempotency_key, "idem-1");
+    assert_eq!(req.attachments.len(), 2);
     assert_eq!(receipt.external_id.as_deref(), Some("draft-77"));
+
+    // Legacy ActionRequest JSON without `attachments` field must deserialize cleanly.
+    let legacy_json = json!({
+        "tenant": tenant,
+        "idempotency_key": "idem-legacy",
+        "action": "send_message",
+        "payload": {"to": "alice@example.com"}
+    });
+    let legacy_req: ActionRequest =
+        serde_json::from_value(legacy_json).expect("legacy action request");
+    assert_eq!(legacy_req.attachments.len(), 0);
+
+    let watch = WatchState::new("watch-1", now.plus_secs(3600), now)
+        .with_resource_id("projects/demo/topics/mail")
+        .with_metadata("historyId", json!("10042"));
+    assert!(watch.validate().is_ok());
+    assert!(!watch.is_expiring_by(now.plus_secs(3599)));
+    assert!(watch.is_expiring_by(now.plus_secs(3600)));
+    assert_eq!(
+        WatchState::new("   ", now, now).validate(),
+        Err(CoreError::EmptyField("watch.watch_id"))
+    );
+
+    let meta = ConnectionMeta::new(tenant.clone(), "gmail", now)
+        .with_owner_id("user_42")
+        .with_account_label("alice@example.com")
+        .with_enabled(true);
+    assert!(meta.validate().is_ok());
+    assert_eq!(
+        ConnectionMeta::new(tenant.clone(), "  ", now).validate(),
+        Err(CoreError::EmptyField("connection.connector_id"))
+    );
 
     let store_err = StoreError::LeaseLost {
         tenant: tenant.clone(),

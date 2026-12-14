@@ -88,16 +88,21 @@
 //! # Ok::<(), jisr_runtime::RuntimeError>(())
 //! ```
 
+pub mod actions;
 pub mod backoff;
 pub mod clock;
 pub mod config;
 pub mod engine;
 pub mod memory;
+pub mod sink;
 
+pub use actions::{ActionDispatcher, ActionError, ActionOutcome};
 pub use backoff::{BackoffPolicy, compute_retry_delay};
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use config::{ConnectionBinding, RuntimeConfig};
-pub use engine::{JisrRuntime, RunSummary, RuntimeError, SyncOutcome};
+pub use engine::{JisrRuntime, RunSummary, RuntimeError, SyncOutcome, WatchOutcome};
 pub use memory::{
-    InMemoryEventSink, InMemorySecretStore, InMemoryStateStore, MockConnector, MockResponse,
+    InMemoryEventSink, InMemorySecretStore, InMemoryStateStore, MockActionConnector, MockConnector,
+    MockResponse, MockWatchConnector,
 };
+pub use sink::FanOutEventSink;

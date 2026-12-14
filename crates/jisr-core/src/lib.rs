@@ -81,9 +81,12 @@ pub use error::{ConnectorError, CoreError, SecretError, SinkError, StoreError};
 pub use manifest::{AuthFlow, Capabilities, ConnectorManifest};
 pub use signal::{AttachmentRef, ExternalIdentity, SignalEvent, SignalKind};
 pub use sync::{
-    ActionReceipt, ActionRequest, ConnectionHealth, Cursor, HealthStatus, Lease, PushHint,
-    RetryDirective, SyncBatch,
+    ActionAttachment, ActionReceipt, ActionRequest, ConnectionHealth, ConnectionMeta, Cursor,
+    HealthStatus, Lease, PushHint, RetryDirective, SyncBatch, WatchState,
 };
 pub use tenant::{ScopeId, TenantKey};
 pub use time::{SECONDS_PER_DAY, Timestamp};
-pub use traits::{ActionConnector, BoxFuture, EventSink, IngestConnector, SecretStore, StateStore};
+pub use traits::{
+    ActionConnector, AttachmentResolver, BoxFuture, EventSink, IngestConnector, SecretStore,
+    StateStore, WatchConnector,
+};

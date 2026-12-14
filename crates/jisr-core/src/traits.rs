@@ -12,9 +12,12 @@ use std::sync::Arc;
 
 use crate::error::{ConnectorError, SecretError, SinkError, StoreError};
 use crate::manifest::ConnectorManifest;
-use crate::signal::{ExternalIdentity, SignalEvent};
-use crate::sync::{ActionReceipt, ActionRequest, ConnectionHealth, Cursor, Lease, SyncBatch};
-use crate::tenant::TenantKey;
+use crate::signal::{AttachmentRef, ExternalIdentity, SignalEvent};
+use crate::sync::{
+    ActionReceipt, ActionRequest, ConnectionHealth, ConnectionMeta, Cursor, Lease, SyncBatch,
+    WatchState,
+};
+use crate::tenant::{ScopeId, TenantKey};
 use crate::time::Timestamp;
 
 /// Heap-allocated `Send` future returned by `jisr-core` async port traits.
@@ -57,6 +60,38 @@ pub trait ActionConnector: Send + Sync {
         request: &'a ActionRequest,
         secrets: &'a dyn SecretStore,
     ) -> BoxFuture<'a, Result<ActionReceipt, ConnectorError>>;
+}
+
+/// Connector supporting managed push-watch or webhook subscription lifecycle renewal.
+pub trait WatchConnector: Send + Sync {
+    /// Returns the declarative onboarding & capability manifest for this connector.
+    fn manifest(&self) -> &ConnectorManifest;
+
+    /// Creates or renews the upstream push watch for `tenant`, returning updated [`WatchState`].
+    fn ensure_watch<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        existing: Option<&'a WatchState>,
+        secrets: &'a dyn SecretStore,
+    ) -> BoxFuture<'a, Result<WatchState, ConnectorError>>;
+
+    /// Cancels an active upstream push watch for `tenant`.
+    fn stop_watch<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        existing: &'a WatchState,
+        secrets: &'a dyn SecretStore,
+    ) -> BoxFuture<'a, Result<(), ConnectorError>>;
+}
+
+/// Asynchronous resolver fetching binary attachment bytes referenced by an [`AttachmentRef`].
+pub trait AttachmentResolver: Send + Sync {
+    /// Downloads the raw attachment bytes for `tenant` and `attachment`.
+    fn resolve_attachment<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        attachment: &'a AttachmentRef,
+    ) -> BoxFuture<'a, Result<Vec<u8>, ConnectorError>>;
 }
 
 /// Durable multi-tenant state store for cursors, deduplication, leases, and health.
@@ -130,6 +165,95 @@ pub trait StateStore: Send + Sync {
         tenant: &'a TenantKey,
         health: &'a ConnectionHealth,
     ) -> BoxFuture<'a, Result<(), StoreError>>;
+
+    /// Persists the committed [`Cursor`] for `tenant` only if `lease` still holds the lock.
+    ///
+    /// Returns [`StoreError::LeaseLost`] if a newer worker has fenced this lease.
+    /// Default implementations that do not support lease-fenced cursor writes forward
+    /// to [`StateStore::put_cursor`].
+    fn put_cursor_fenced<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        _lease: &'a Lease,
+        cursor: &'a Cursor,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.put_cursor(tenant, cursor)
+    }
+
+    /// Fetches persisted push-watch state for `tenant`, if any.
+    fn get_watch<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+    ) -> BoxFuture<'a, Result<Option<WatchState>, StoreError>> {
+        let res = tenant.validate().map_err(StoreError::from).map(|()| None);
+        Box::pin(std::future::ready(res))
+    }
+
+    /// Persists push-watch state for `tenant`.
+    fn put_watch<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        watch: &'a WatchState,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        let res = tenant
+            .validate()
+            .and_then(|()| watch.validate())
+            .map_err(StoreError::from);
+        Box::pin(std::future::ready(res))
+    }
+
+    /// Deletes persisted push-watch state for `tenant`, if present.
+    fn delete_watch<'a>(&'a self, tenant: &'a TenantKey) -> BoxFuture<'a, Result<(), StoreError>> {
+        let res = tenant.validate().map_err(StoreError::from);
+        Box::pin(std::future::ready(res))
+    }
+
+    /// Fetches a persisted outbound [`ActionReceipt`] by `(tenant, idempotency_key)`.
+    fn get_action_receipt<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        _idempotency_key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<ActionReceipt>, StoreError>> {
+        let res = tenant.validate().map_err(StoreError::from).map(|()| None);
+        Box::pin(std::future::ready(res))
+    }
+
+    /// Persists an outbound [`ActionReceipt`] keyed by `(tenant, idempotency_key)`.
+    fn put_action_receipt<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        _idempotency_key: &'a str,
+        _receipt: &'a ActionReceipt,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        let res = tenant.validate().map_err(StoreError::from);
+        Box::pin(std::future::ready(res))
+    }
+
+    /// Persists or updates multi-tenant connection registry metadata.
+    fn put_connection_meta<'a>(
+        &'a self,
+        meta: &'a ConnectionMeta,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        let res = meta.validate().map_err(StoreError::from);
+        Box::pin(std::future::ready(res))
+    }
+
+    /// Fetches persisted [`ConnectionMeta`] for `tenant`, if recorded.
+    fn get_connection_meta<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+    ) -> BoxFuture<'a, Result<Option<ConnectionMeta>, StoreError>> {
+        let res = tenant.validate().map_err(StoreError::from).map(|()| None);
+        Box::pin(std::future::ready(res))
+    }
+
+    /// Lists all persisted [`ConnectionMeta`] entries registered under `scope`.
+    fn list_connections<'a>(
+        &'a self,
+        _scope: &'a ScopeId,
+    ) -> BoxFuture<'a, Result<Vec<ConnectionMeta>, StoreError>> {
+        Box::pin(std::future::ready(Ok(Vec::new())))
+    }
 }
 
 /// Multi-tenant credential and token store port.
@@ -197,6 +321,40 @@ impl<T: ActionConnector + ?Sized> ActionConnector for Arc<T> {
         secrets: &'a dyn SecretStore,
     ) -> BoxFuture<'a, Result<ActionReceipt, ConnectorError>> {
         (**self).execute(request, secrets)
+    }
+}
+
+impl<T: WatchConnector + ?Sized> WatchConnector for Arc<T> {
+    fn manifest(&self) -> &ConnectorManifest {
+        (**self).manifest()
+    }
+
+    fn ensure_watch<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        existing: Option<&'a WatchState>,
+        secrets: &'a dyn SecretStore,
+    ) -> BoxFuture<'a, Result<WatchState, ConnectorError>> {
+        (**self).ensure_watch(tenant, existing, secrets)
+    }
+
+    fn stop_watch<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        existing: &'a WatchState,
+        secrets: &'a dyn SecretStore,
+    ) -> BoxFuture<'a, Result<(), ConnectorError>> {
+        (**self).stop_watch(tenant, existing, secrets)
+    }
+}
+
+impl<T: AttachmentResolver + ?Sized> AttachmentResolver for Arc<T> {
+    fn resolve_attachment<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        attachment: &'a AttachmentRef,
+    ) -> BoxFuture<'a, Result<Vec<u8>, ConnectorError>> {
+        (**self).resolve_attachment(tenant, attachment)
     }
 }
 
@@ -269,6 +427,72 @@ impl<T: StateStore + ?Sized> StateStore for Arc<T> {
         health: &'a ConnectionHealth,
     ) -> BoxFuture<'a, Result<(), StoreError>> {
         (**self).put_health(tenant, health)
+    }
+
+    fn put_cursor_fenced<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        lease: &'a Lease,
+        cursor: &'a Cursor,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        (**self).put_cursor_fenced(tenant, lease, cursor)
+    }
+
+    fn get_watch<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+    ) -> BoxFuture<'a, Result<Option<WatchState>, StoreError>> {
+        (**self).get_watch(tenant)
+    }
+
+    fn put_watch<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        watch: &'a WatchState,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        (**self).put_watch(tenant, watch)
+    }
+
+    fn delete_watch<'a>(&'a self, tenant: &'a TenantKey) -> BoxFuture<'a, Result<(), StoreError>> {
+        (**self).delete_watch(tenant)
+    }
+
+    fn get_action_receipt<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        idempotency_key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<ActionReceipt>, StoreError>> {
+        (**self).get_action_receipt(tenant, idempotency_key)
+    }
+
+    fn put_action_receipt<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        idempotency_key: &'a str,
+        receipt: &'a ActionReceipt,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        (**self).put_action_receipt(tenant, idempotency_key, receipt)
+    }
+
+    fn put_connection_meta<'a>(
+        &'a self,
+        meta: &'a ConnectionMeta,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        (**self).put_connection_meta(meta)
+    }
+
+    fn get_connection_meta<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+    ) -> BoxFuture<'a, Result<Option<ConnectionMeta>, StoreError>> {
+        (**self).get_connection_meta(tenant)
+    }
+
+    fn list_connections<'a>(
+        &'a self,
+        scope: &'a ScopeId,
+    ) -> BoxFuture<'a, Result<Vec<ConnectionMeta>, StoreError>> {
+        (**self).list_connections(scope)
     }
 }
 

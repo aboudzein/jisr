@@ -12,9 +12,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use jisr_core::{
-    AttachmentRef, AuthFlow, BoxFuture, ConnectionHealth, ConnectorError, ConnectorManifest,
-    Cursor, EventSink, ExternalIdentity, HealthStatus, Lease, PushHint, ScopeId, SignalEvent,
-    SignalKind, StateStore, StoreError, SyncBatch, TenantKey, Timestamp,
+    ActionReceipt, AttachmentRef, AuthFlow, BoxFuture, ConnectionHealth, ConnectionMeta,
+    ConnectorError, ConnectorManifest, Cursor, EventSink, ExternalIdentity, HealthStatus, Lease,
+    PushHint, ScopeId, SignalEvent, SignalKind, StateStore, StoreError, SyncBatch, TenantKey,
+    Timestamp, WatchState,
 };
 use jisr_runtime::{
     ConnectionBinding, InMemoryEventSink, InMemorySecretStore, InMemoryStateStore, JisrRuntime,
@@ -391,7 +392,7 @@ struct RestartFixtures {
 
 async fn phase_1_crash_before_cursor(db_path: &std::path::Path, fx: &RestartFixtures) {
     let store = Arc::new(SqliteStore::open(db_path).expect("open file sqlite"));
-    assert_eq!(store.schema_version().expect("schema version"), 1);
+    assert_eq!(store.schema_version().expect("schema version"), 2);
     assert_eq!(store.journal_mode().expect("journal mode"), "wal");
     assert!(store.foreign_keys_enabled().expect("foreign keys"));
 
@@ -481,7 +482,7 @@ async fn file_backed_wal_restart_crash_recovery_and_scope_queries() {
     phase_1_crash_before_cursor(&db_path, &fx).await;
 
     let reopened = Arc::new(SqliteStore::open(&db_path).expect("reopen file sqlite"));
-    assert_eq!(reopened.schema_version().expect("version still 1"), 1);
+    assert_eq!(reopened.schema_version().expect("version still 2"), 2);
     assert_eq!(reopened.journal_mode().expect("still wal"), "wal");
 
     let secrets = Arc::new(InMemorySecretStore::new());
@@ -541,4 +542,81 @@ async fn file_backed_wal_restart_crash_recovery_and_scope_queries() {
         .await
         .expect("insert or ignore duplicate");
     assert_eq!(reopened.count_events(&fx.owner_t).expect("count"), 1);
+}
+
+#[tokio::test]
+async fn sqlite_v2_watches_fenced_cursors_receipts_and_connections() {
+    let store = SqliteStore::open_in_memory().expect("open sqlite");
+    assert_eq!(store.schema_version().expect("v2"), 2);
+
+    let t0 = Timestamp::from_ymdhms(2026, 12, 6, 19, 0, 0);
+    let tenant = TenantKey::new("org_northwind", "gmail-u1");
+
+    // 1. Fenced cursor check
+    let l1 = store
+        .acquire_lease(&tenant, "pod-a", t0, 30)
+        .await
+        .expect("l1")
+        .expect("granted");
+    store
+        .put_cursor_fenced(&tenant, &l1, &Cursor::new("c1", t0))
+        .await
+        .expect("fenced put ok");
+    let _l2 = store
+        .acquire_lease(&tenant, "pod-b", t0.plus_secs(31), 30)
+        .await
+        .expect("l2")
+        .expect("takeover");
+    let stale = store
+        .put_cursor_fenced(&tenant, &l1, &Cursor::new("stale", t0.plus_secs(32)))
+        .await;
+    assert!(matches!(stale, Err(StoreError::LeaseLost { .. })));
+
+    // 2. Watch CRUD
+    let watch = WatchState::new("sub-9", t0.plus_secs(7200), t0)
+        .with_resource_id("topics/gmail")
+        .with_metadata("historyId", json!("900"));
+    store.put_watch(&tenant, &watch).await.expect("put watch");
+    assert_eq!(
+        store.get_watch(&tenant).await.expect("get watch"),
+        Some(watch)
+    );
+    store.delete_watch(&tenant).await.expect("delete watch");
+    assert!(store.get_watch(&tenant).await.expect("deleted").is_none());
+
+    // 3. Action receipt idempotency
+    let receipt = ActionReceipt::new(Some("msg-77".to_owned()), t0);
+    store
+        .put_action_receipt(&tenant, "idem-1", &receipt)
+        .await
+        .expect("put receipt");
+    assert_eq!(
+        store
+            .get_action_receipt(&tenant, "idem-1")
+            .await
+            .expect("get receipt"),
+        Some(receipt)
+    );
+
+    // 4. Connection metadata CRUD and scope listing
+    let meta1 = ConnectionMeta::new(tenant.clone(), "gmail", t0)
+        .with_owner_id("u1")
+        .with_account_label("alice@northwind.example");
+    let tenant2 = TenantKey::new("org_northwind", "slack-org");
+    let meta2 = ConnectionMeta::new(tenant2.clone(), "slack", t0).with_enabled(false);
+    let other_scope = TenantKey::new("org_beta", "gmail-u9");
+    let meta3 = ConnectionMeta::new(other_scope, "gmail", t0);
+
+    store.put_connection_meta(&meta1).await.expect("meta1");
+    store.put_connection_meta(&meta2).await.expect("meta2");
+    store.put_connection_meta(&meta3).await.expect("meta3");
+    assert_eq!(
+        store.get_connection_meta(&tenant).await.expect("get meta1"),
+        Some(meta1.clone())
+    );
+    let list = store
+        .list_connections(&tenant.scope)
+        .await
+        .expect("list scope");
+    assert_eq!(list, vec![meta1, meta2]);
 }

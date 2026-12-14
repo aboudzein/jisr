@@ -4,9 +4,10 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Mutex, PoisonError};
 
 use jisr_core::{
-    BoxFuture, ConnectionHealth, ConnectorError, ConnectorManifest, Cursor, EventSink,
-    ExternalIdentity, IngestConnector, Lease, SecretError, SecretStore, SignalEvent, SinkError,
-    StateStore, StoreError, SyncBatch, TenantKey, Timestamp,
+    ActionConnector, ActionReceipt, ActionRequest, BoxFuture, ConnectionHealth, ConnectionMeta,
+    ConnectorError, ConnectorManifest, Cursor, EventSink, ExternalIdentity, IngestConnector, Lease,
+    ScopeId, SecretError, SecretStore, SignalEvent, SinkError, StateStore, StoreError, SyncBatch,
+    TenantKey, Timestamp, WatchConnector, WatchState,
 };
 
 #[derive(Debug, Clone)]
@@ -21,6 +22,9 @@ struct StateInner {
     seen: BTreeSet<(TenantKey, ExternalIdentity)>,
     leases: BTreeMap<TenantKey, StoredLease>,
     health: BTreeMap<TenantKey, ConnectionHealth>,
+    watches: BTreeMap<TenantKey, WatchState>,
+    action_receipts: BTreeMap<(TenantKey, String), ActionReceipt>,
+    connections: BTreeMap<TenantKey, ConnectionMeta>,
 }
 
 /// Thread-safe in-memory [`StateStore`] enforcing full lease fencing and multi-tenant isolation.
@@ -234,6 +238,139 @@ impl StateStore for InMemoryStateStore {
             guard.health.insert(tenant.clone(), health.clone());
         });
         Box::pin(std::future::ready(res))
+    }
+
+    fn put_cursor_fenced<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        lease: &'a Lease,
+        cursor: &'a Cursor,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        let res = (|| {
+            tenant.validate()?;
+            let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            let active = guard
+                .leases
+                .get(tenant)
+                .and_then(|entry| entry.active.as_ref());
+            let Some(active) = active else {
+                return Err(StoreError::LeaseLost {
+                    tenant: tenant.clone(),
+                    expected_token: lease.fencing_token,
+                });
+            };
+            if active.owner_id != lease.owner_id || active.fencing_token != lease.fencing_token {
+                return Err(StoreError::LeaseLost {
+                    tenant: tenant.clone(),
+                    expected_token: lease.fencing_token,
+                });
+            }
+            guard.cursors.insert(tenant.clone(), cursor.clone());
+            Ok(())
+        })();
+        Box::pin(std::future::ready(res))
+    }
+
+    fn get_watch<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+    ) -> BoxFuture<'a, Result<Option<WatchState>, StoreError>> {
+        let res = tenant.validate().map_err(StoreError::from).map(|()| {
+            let guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            guard.watches.get(tenant).cloned()
+        });
+        Box::pin(std::future::ready(res))
+    }
+
+    fn put_watch<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        watch: &'a WatchState,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        let res = tenant
+            .validate()
+            .and_then(|()| watch.validate())
+            .map_err(StoreError::from)
+            .map(|()| {
+                let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+                guard.watches.insert(tenant.clone(), watch.clone());
+            });
+        Box::pin(std::future::ready(res))
+    }
+
+    fn delete_watch<'a>(&'a self, tenant: &'a TenantKey) -> BoxFuture<'a, Result<(), StoreError>> {
+        let res = tenant.validate().map_err(StoreError::from).map(|()| {
+            let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            guard.watches.remove(tenant);
+        });
+        Box::pin(std::future::ready(res))
+    }
+
+    fn get_action_receipt<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        idempotency_key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<ActionReceipt>, StoreError>> {
+        let res = tenant.validate().map_err(StoreError::from).map(|()| {
+            let guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            guard
+                .action_receipts
+                .get(&(tenant.clone(), idempotency_key.to_owned()))
+                .cloned()
+        });
+        Box::pin(std::future::ready(res))
+    }
+
+    fn put_action_receipt<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        idempotency_key: &'a str,
+        receipt: &'a ActionReceipt,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        let res = tenant.validate().map_err(StoreError::from).map(|()| {
+            let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            guard
+                .action_receipts
+                .entry((tenant.clone(), idempotency_key.to_owned()))
+                .or_insert_with(|| receipt.clone());
+        });
+        Box::pin(std::future::ready(res))
+    }
+
+    fn put_connection_meta<'a>(
+        &'a self,
+        meta: &'a ConnectionMeta,
+    ) -> BoxFuture<'a, Result<(), StoreError>> {
+        let res = meta.validate().map_err(StoreError::from).map(|()| {
+            let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            guard.connections.insert(meta.tenant.clone(), meta.clone());
+        });
+        Box::pin(std::future::ready(res))
+    }
+
+    fn get_connection_meta<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+    ) -> BoxFuture<'a, Result<Option<ConnectionMeta>, StoreError>> {
+        let res = tenant.validate().map_err(StoreError::from).map(|()| {
+            let guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            guard.connections.get(tenant).cloned()
+        });
+        Box::pin(std::future::ready(res))
+    }
+
+    fn list_connections<'a>(
+        &'a self,
+        scope: &'a ScopeId,
+    ) -> BoxFuture<'a, Result<Vec<ConnectionMeta>, StoreError>> {
+        let guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        let list = guard
+            .connections
+            .values()
+            .filter(|meta| &meta.tenant.scope == scope)
+            .cloned()
+            .collect();
+        Box::pin(std::future::ready(Ok(list)))
     }
 }
 
@@ -470,6 +607,173 @@ impl IngestConnector for MockConnector {
                 .unwrap_or_else(PoisonError::into_inner);
             guard.get(tenant).cloned().unwrap_or(Ok(()))
         };
+        Box::pin(std::future::ready(res))
+    }
+}
+
+/// Deterministic scripted [`WatchConnector`] for unit tests and simulations.
+#[derive(Debug)]
+pub struct MockWatchConnector {
+    manifest: ConnectorManifest,
+    ensure_responses: Mutex<BTreeMap<TenantKey, VecDeque<Result<WatchState, ConnectorError>>>>,
+    ensure_calls: Mutex<Vec<TenantKey>>,
+    stop_calls: Mutex<Vec<(TenantKey, String)>>,
+}
+
+impl MockWatchConnector {
+    /// Creates a mock watch connector exposing `manifest`.
+    pub fn new(manifest: ConnectorManifest) -> Self {
+        Self {
+            manifest,
+            ensure_responses: Mutex::new(BTreeMap::new()),
+            ensure_calls: Mutex::new(Vec::new()),
+            stop_calls: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Enqueues a scripted [`WatchState`] or [`ConnectorError`] for the next `ensure_watch`.
+    pub fn push_result(&self, tenant: &TenantKey, result: Result<WatchState, ConnectorError>) {
+        let mut guard = self
+            .ensure_responses
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        guard.entry(tenant.clone()).or_default().push_back(result);
+    }
+
+    /// Returns the number of `ensure_watch` invocations recorded for `tenant`.
+    pub fn ensure_count(&self, tenant: &TenantKey) -> usize {
+        let guard = self
+            .ensure_calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        guard.iter().filter(|t| *t == tenant).count()
+    }
+
+    /// Returns the `(tenant, watch_id)` pairs passed to `stop_watch`.
+    pub fn stopped_watches(&self) -> Vec<(TenantKey, String)> {
+        let guard = self
+            .stop_calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        guard.clone()
+    }
+}
+
+impl WatchConnector for MockWatchConnector {
+    fn manifest(&self) -> &ConnectorManifest {
+        &self.manifest
+    }
+
+    fn ensure_watch<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        _existing: Option<&'a WatchState>,
+        _secrets: &'a dyn SecretStore,
+    ) -> BoxFuture<'a, Result<WatchState, ConnectorError>> {
+        {
+            let mut log = self
+                .ensure_calls
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            log.push(tenant.clone());
+        }
+        let next = {
+            let mut map = self
+                .ensure_responses
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            map.get_mut(tenant).and_then(VecDeque::pop_front)
+        };
+        let res = next.unwrap_or_else(|| {
+            Err(ConnectorError::fatal(format!(
+                "no scripted watch response for `{tenant}`"
+            )))
+        });
+        Box::pin(std::future::ready(res))
+    }
+
+    fn stop_watch<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        existing: &'a WatchState,
+        _secrets: &'a dyn SecretStore,
+    ) -> BoxFuture<'a, Result<(), ConnectorError>> {
+        let mut guard = self
+            .stop_calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        guard.push((tenant.clone(), existing.watch_id.clone()));
+        Box::pin(std::future::ready(Ok(())))
+    }
+}
+
+/// Deterministic scripted [`ActionConnector`] for testing idempotent outbound execution.
+#[derive(Debug)]
+pub struct MockActionConnector {
+    manifest: ConnectorManifest,
+    responses: Mutex<BTreeMap<TenantKey, VecDeque<Result<ActionReceipt, ConnectorError>>>>,
+    executed_requests: Mutex<Vec<ActionRequest>>,
+}
+
+impl MockActionConnector {
+    /// Creates a mock action connector exposing `manifest`.
+    pub fn new(manifest: ConnectorManifest) -> Self {
+        Self {
+            manifest,
+            responses: Mutex::new(BTreeMap::new()),
+            executed_requests: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Enqueues a scripted receipt or error for `tenant`.
+    pub fn push_result(&self, tenant: &TenantKey, result: Result<ActionReceipt, ConnectorError>) {
+        let mut guard = self
+            .responses
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        guard.entry(tenant.clone()).or_default().push_back(result);
+    }
+
+    /// Returns all [`ActionRequest`] invocations that actually reached `execute`.
+    pub fn executed_requests(&self) -> Vec<ActionRequest> {
+        let guard = self
+            .executed_requests
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        guard.clone()
+    }
+}
+
+impl ActionConnector for MockActionConnector {
+    fn manifest(&self) -> &ConnectorManifest {
+        &self.manifest
+    }
+
+    fn execute<'a>(
+        &'a self,
+        request: &'a ActionRequest,
+        _secrets: &'a dyn SecretStore,
+    ) -> BoxFuture<'a, Result<ActionReceipt, ConnectorError>> {
+        {
+            let mut log = self
+                .executed_requests
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            log.push(request.clone());
+        }
+        let next = {
+            let mut map = self
+                .responses
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            map.get_mut(&request.tenant).and_then(VecDeque::pop_front)
+        };
+        let res = next.unwrap_or_else(|| {
+            Ok(ActionReceipt::new(
+                Some(format!("ext-{}", request.idempotency_key)),
+                Timestamp::now(),
+            ))
+        });
         Box::pin(std::future::ready(res))
     }
 }

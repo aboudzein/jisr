@@ -5,15 +5,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use jisr_core::{
-    AuthFlow, BoxFuture, ConnectionHealth, ConnectorError, ConnectorManifest, Cursor, EventSink,
-    ExternalIdentity, HealthStatus, Lease, PushHint, SignalEvent, SignalKind, SinkError,
-    StateStore, StoreError, SyncBatch, TenantKey, Timestamp,
+    ActionReceipt, ActionRequest, AuthFlow, BoxFuture, ConnectionHealth, ConnectorError,
+    ConnectorManifest, Cursor, EventSink, ExternalIdentity, HealthStatus, Lease, PushHint,
+    SignalEvent, SignalKind, SinkError, StateStore, StoreError, SyncBatch, TenantKey, Timestamp,
+    WatchState,
 };
 use jisr_runtime::{
-    BackoffPolicy, ConnectionBinding, InMemoryEventSink, InMemorySecretStore, InMemoryStateStore,
-    JisrRuntime, ManualClock, MockConnector, RuntimeConfig, RuntimeError, SyncOutcome,
-    compute_retry_delay,
+    ActionDispatcher, ActionOutcome, BackoffPolicy, ConnectionBinding, FanOutEventSink,
+    InMemoryEventSink, InMemorySecretStore, InMemoryStateStore, JisrRuntime, ManualClock,
+    MockActionConnector, MockConnector, MockWatchConnector, RuntimeConfig, RuntimeError,
+    SyncOutcome, WatchOutcome, compute_retry_delay,
 };
+use serde_json::json;
 use tokio::sync::{mpsc, watch};
 
 fn test_manifest(id: &str) -> ConnectorManifest {
@@ -515,4 +518,210 @@ async fn run_loop_handles_push_hints_adaptive_polls_and_clean_shutdown() {
     assert_eq!(summary.hints_processed, 1);
     assert_eq!(summary.events_emitted, 2);
     assert!(summary.polls_executed >= 2);
+}
+
+#[tokio::test]
+async fn fenced_cursor_rejects_stale_or_missing_leases() {
+    let t0 = Timestamp::from_ymdhms(2026, 12, 6, 15, 0, 0);
+    let state = InMemoryStateStore::new();
+    let tenant = TenantKey::owner("gmail-fenced");
+
+    let lease1 = state
+        .acquire_lease(&tenant, "worker-a", t0, 30)
+        .await
+        .expect("acquire 1")
+        .expect("granted");
+    state
+        .put_cursor_fenced(&tenant, &lease1, &Cursor::new("c1", t0))
+        .await
+        .expect("valid lease writes cursor");
+
+    // Take over after expiry -> lease2 has higher fencing_token
+    let lease2 = state
+        .acquire_lease(&tenant, "worker-b", t0.plus_secs(31), 30)
+        .await
+        .expect("acquire 2")
+        .expect("granted 2");
+    assert!(lease2.fencing_token > lease1.fencing_token);
+
+    let err = state
+        .put_cursor_fenced(&tenant, &lease1, &Cursor::new("stale", t0.plus_secs(32)))
+        .await
+        .expect_err("stale lease must be rejected");
+    assert!(matches!(
+        err,
+        StoreError::LeaseLost {
+            expected_token,
+            ..
+        } if expected_token == lease1.fencing_token
+    ));
+    assert_eq!(
+        state.cursor_snapshot(&tenant).map(|c| c.token),
+        Some("c1".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn watch_lifecycle_ensures_renews_in_run_loop_and_stops() {
+    let t0 = Timestamp::from_ymdhms(2026, 12, 6, 16, 0, 0);
+    let clock = Arc::new(ManualClock::new(t0));
+    let state = Arc::new(InMemoryStateStore::new());
+    let secrets = Arc::new(InMemorySecretStore::new());
+    let sink = Arc::new(InMemoryEventSink::new());
+
+    let tenant = TenantKey::new("org_northwind", "gmail-watch");
+    let ingest = Arc::new(MockConnector::new(test_manifest("gmail")));
+    let watch = Arc::new(MockWatchConnector::new(test_manifest("gmail")));
+    watch.push_result(
+        &tenant,
+        Ok(WatchState::new("w-1", t0.plus_secs(200), t0).with_resource_id("topics/mail")),
+    );
+    watch.push_result(
+        &tenant,
+        Ok(
+            WatchState::new("w-2", t0.plus_secs(1000), t0.plus_secs(150))
+                .with_resource_id("topics/mail"),
+        ),
+    );
+
+    let config = RuntimeConfig {
+        worker_id: "watch-worker".to_owned(),
+        poll_interval_secs: 9999,
+        idle_poll_interval_secs: 9999,
+        watch_renew_lead_secs: 60,
+        watch_check_interval_secs: 50,
+        tick_interval_ms: 10,
+        ..RuntimeConfig::default()
+    };
+    let mut runtime =
+        JisrRuntime::new(config, state.clone(), secrets, sink).with_clock(clock.clone());
+    runtime.register_connector(ingest).expect("register ingest");
+    runtime
+        .register_watch_connector(watch.clone())
+        .expect("register watch");
+    runtime
+        .bind_connection(ConnectionBinding::new(tenant.clone(), "gmail").with_owner_id("u-1"))
+        .expect("bind");
+
+    let first = runtime.ensure_watch(&tenant).await.expect("ensure 1");
+    assert!(matches!(first, WatchOutcome::Renewed { ref watch } if watch.watch_id == "w-1"));
+
+    // Not yet inside lead window (200 - 60 = 140)
+    clock.advance_secs(100);
+    let fresh = runtime.ensure_watch(&tenant).await.expect("ensure fresh");
+    assert!(matches!(fresh, WatchOutcome::Fresh { ref watch } if watch.watch_id == "w-1"));
+    assert_eq!(watch.ensure_count(&tenant), 1);
+
+    // Advance past deadline (150 >= 200 - 60) and let background loop renew w-1 -> w-2
+    clock.advance_secs(50);
+    let runtime = Arc::new(runtime);
+    let (_hint_tx, hint_rx) = mpsc::channel(4);
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let runner = {
+        let rt = runtime.clone();
+        tokio::spawn(async move { rt.run(hint_rx, shutdown_rx).await })
+    };
+    tokio::time::sleep(Duration::from_millis(45)).await;
+    shutdown_tx.send(true).expect("shutdown");
+    let summary = runner.await.expect("join").expect("run ok");
+    assert_eq!(summary.watches_renewed, 1);
+    assert_eq!(watch.ensure_count(&tenant), 2);
+    assert_eq!(
+        state
+            .get_watch(&tenant)
+            .await
+            .expect("get_watch")
+            .map(|w| w.watch_id),
+        Some("w-2".to_owned())
+    );
+
+    runtime.stop_watch(&tenant).await.expect("stop watch");
+    assert_eq!(
+        watch.stopped_watches(),
+        vec![(tenant.clone(), "w-2".to_owned())]
+    );
+    assert!(state.get_watch(&tenant).await.expect("get_watch").is_none());
+}
+
+#[tokio::test]
+async fn action_dispatcher_and_runtime_deduplicate_by_idempotency_key() {
+    let t0 = Timestamp::from_ymdhms(2026, 12, 6, 17, 0, 0);
+    let state = Arc::new(InMemoryStateStore::new());
+    let secrets = Arc::new(InMemorySecretStore::new());
+    let sink = Arc::new(InMemoryEventSink::new());
+
+    let tenant = TenantKey::new("org_northwind", "gmail-send");
+    let action_conn = Arc::new(MockActionConnector::new(test_manifest("gmail")));
+    action_conn.push_result(
+        &tenant,
+        Ok(ActionReceipt::new(Some("sent-101".to_owned()), t0)),
+    );
+
+    let mut dispatcher = ActionDispatcher::new(state.clone(), secrets.clone());
+    dispatcher
+        .register_connector(action_conn.clone())
+        .expect("register");
+
+    let req = ActionRequest::new(
+        tenant.clone(),
+        "email-draft:org_northwind:42",
+        "send_message",
+        json!({"to": "supplier@example.com"}),
+    );
+
+    let first = dispatcher.execute("gmail", &req).await.expect("execute 1");
+    assert!(matches!(first, ActionOutcome::Executed { .. }));
+    assert_eq!(first.receipt().external_id.as_deref(), Some("sent-101"));
+
+    // Repeat via JisrRuntime::execute_action sharing the same StateStore must dedupe
+    let mut runtime = JisrRuntime::new(RuntimeConfig::default(), state, secrets, sink);
+    runtime
+        .register_action_connector(action_conn.clone())
+        .expect("register action");
+    let second = runtime
+        .execute_action("gmail", &req)
+        .await
+        .expect("execute 2");
+    assert!(matches!(second, ActionOutcome::Deduplicated { .. }));
+    assert_eq!(second.receipt(), first.receipt());
+    assert_eq!(action_conn.executed_requests().len(), 1);
+}
+
+#[tokio::test]
+async fn fan_out_sink_delivers_to_all_sinks_and_stops_on_error() {
+    struct FailingSink;
+    impl EventSink for FailingSink {
+        fn emit_batch<'a>(
+            &'a self,
+            _events: &'a [SignalEvent],
+        ) -> BoxFuture<'a, Result<(), SinkError>> {
+            Box::pin(std::future::ready(Err(SinkError::Backend(
+                "secondary down".to_owned(),
+            ))))
+        }
+    }
+
+    let t0 = Timestamp::from_ymdhms(2026, 12, 6, 18, 0, 0);
+    let tenant = TenantKey::owner("fanout");
+    let ev = event(&tenant, "m1", t0, "hello");
+
+    let s1 = Arc::new(InMemoryEventSink::new());
+    let s2 = Arc::new(InMemoryEventSink::new());
+    let ok_fanout = FanOutEventSink::new(vec![s1.clone()]).with_sink(s2.clone());
+    assert_eq!(ok_fanout.len(), 2);
+    ok_fanout
+        .emit_batch(std::slice::from_ref(&ev))
+        .await
+        .expect("fanout ok");
+    assert_eq!(s1.len(), 1);
+    assert_eq!(s2.len(), 1);
+
+    let s3 = Arc::new(InMemoryEventSink::new());
+    let failing = FanOutEventSink::new(vec![Arc::new(FailingSink), s3.clone()]);
+    let err = failing
+        .emit_batch(&[ev])
+        .await
+        .expect_err("must fail on secondary error");
+    assert!(matches!(err, SinkError::Backend(_)));
+    assert!(s3.is_empty());
 }

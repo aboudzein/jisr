@@ -1,0 +1,23 @@
+[package]
+name = "opensecond-connector-postgres"
+description = "Multi-pod PostgreSQL persistence adapter for OpenSecond Connectors implementing StateStore, EventSink, and OAuthTokenStore with schema isolation and SKIP LOCKED lease fencing."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+opensecond-connector-core = { path = "../opensecond-connector-core" }
+opensecond-connector-oauth = { path = "../opensecond-connector-oauth" }
+serde_json.workspace = true
+sqlx.workspace = true
+
+[dev-dependencies]
+opensecond-connector-runtime = { path = "../opensecond-connector-runtime" }
+tokio.workspace = true
+
+[lints]
+workspace = true

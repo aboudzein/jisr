@@ -1,7 +1,7 @@
 ---
-title: "بنية جسر (Jisr): الموصّلات المعيارية والسحب الهجين للإشارات"
-crateName: "jisr-core · jisr-runtime · jisr-sqlite"
-description: "رحلة معمارية من المبادئ الأولى عبر مكوّنات جسر الستة: عزل المستأجرين، السحب الهجين بالإشعار والمؤشر، تسوير العقود، حفظ الأحداث قبل المؤشر، وتسليم الإشارات بنظافة إلى بُنيان."
+title: "بنية جسر (OpenSecond Connectors): الموصّلات المعيارية والسحب الهجين للإشارات"
+crateName: "opensecond-connector-core · opensecond-connector-runtime · opensecond-connector-sqlite"
+description: "رحلة معمارية من المبادئ الأولى عبر مكوّنات جسر الستة: عزل المستأجرين، السحب الهجين بالإشعار والمؤشر، تسوير العقود، حفظ الأحداث قبل المؤشر، وتسليم الإشارات بنظافة إلى OpenSecond Cognition."
 date: 2026-12-06
 status: "live"
 repoPath: "crates"
@@ -16,9 +16,9 @@ import LeaseFencingSvg from '../../components/diagrams/LeaseFencingSvg.astro';
 import HealthCircuitBreakerSvg from '../../components/diagrams/HealthCircuitBreakerSvg.astro';
 import ReadWriteSeparationSvg from '../../components/diagrams/ReadWriteSeparationSvg.astro';
 
-**جسر (`Jisr`)** هو الشقيق المختص بالإدخال والإخراج لمشروع [`بُنيان (Bunyan)`](https://bunyan.craftnotes.dev/). وبينما تحافظ مكتبات بُنيان على نقاء نواتها بدون أي شبكة أو قواعد بيانات (`zero-I/O` في `bunyan-ground` و`bunyan-revision` و`bunyan-wake`)، لا بدّ من جسر متين يتعامل مع العالم الخارجي الفوضوي: رموز المصادقة، وإشعارات الويب التي تضيع أثناء إعادة التشغيل، وانقطاع الاتصال لساعات عند نوم الحاسوب، وحدود الطلبات `429`، وتنافس العاملين في السحابة، دون أن يفقد رسالة واحدة أو يكرّرها.
+**جسر (`OpenSecond Connectors`)** هو الشقيق المختص بالإدخال والإخراج لمشروع [`OpenSecond Cognition`](https://bunyan.craftnotes.dev/). وبينما تحافظ مكتبات OpenSecond Cognition على نقاء نواتها بدون أي شبكة أو قواعد بيانات (`zero-I/O` في `opensecond-ground` و`opensecond-revision` و`opensecond-wake`)، لا بدّ من جسر متين يتعامل مع العالم الخارجي الفوضوي: رموز المصادقة، وإشعارات الويب التي تضيع أثناء إعادة التشغيل، وانقطاع الاتصال لساعات عند نوم الحاسوب، وحدود الطلبات `429`، وتنافس العاملين في السحابة، دون أن يفقد رسالة واحدة أو يكرّرها.
 
-يؤدّي جسر هذا الدور عبر ثلاث حزم حيّة في Rust 2024: نواة العقود الصافية ([`jisr-core`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-core))، ومحرك التشغيل غير المتزامن فوق Tokio ([`jisr-runtime`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-runtime))، ومحوّل SQLite بوضع WAL ([`jisr-sqlite`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-sqlite)).
+يؤدّي جسر هذا الدور عبر ثلاث حزم حيّة في Rust 2024: نواة العقود الصافية ([`opensecond-connector-core`](https://github.com/opensecond/connectors/tree/main/crates/opensecond-connector-core))، ومحرك التشغيل غير المتزامن فوق Tokio ([`opensecond-connector-runtime`](https://github.com/opensecond/connectors/tree/main/crates/opensecond-connector-runtime))، ومحوّل SQLite بوضع WAL ([`opensecond-connector-sqlite`](https://github.com/opensecond/connectors/tree/main/crates/opensecond-connector-sqlite)).
 
 ---
 
@@ -50,7 +50,7 @@ import ReadWriteSeparationSvg from '../../components/diagrams/ReadWriteSeparatio
 
 - **صفر رسائل مفقودة** رغم نوم الحاسوب 6 ساعات أو سقوط الـ Webhook.
 - **صفر رسائل مكرّرة** رغم إعادة التشغيل وتداخل السحب.
-- **إشارات نظيفة وموحّدة** تصل <Term id="at-least-once-vs-effectively-once" lang="ar">بأثر فعلي لمرة واحدة</Term> إلى `bunyan-ground` (`ExternalKey`) و`bunyan-wake`.
+- **إشارات نظيفة وموحّدة** تصل <Term id="at-least-once-vs-effectively-once" lang="ar">بأثر فعلي لمرة واحدة</Term> إلى `opensecond-ground` (`ExternalKey`) و`opensecond-wake`.
 
 </div>
 
@@ -67,13 +67,13 @@ import ReadWriteSeparationSvg from '../../components/diagrams/ReadWriteSeparatio
 - **ماذا يُخرج:** مفاتيح اتصال محمية (`TenantKey::owner("gmail-primary")` أو `TenantKey::new("org_northwind", "slack-ops")`) مع وصف كامل لتدفق المصادقة (`AuthFlow`) وأعلام القدرات (`{ read, watch, act }`).
 - **مثال واقعي:** يعلن موصّل Gmail بطاقته باستخدام <Term id="oauth2-pkce" lang="ar">`OAuth2Pkce`</Term> (تسجيل دخول آمن عبر المتصفح دون سر عميل ثابت) وقدرات `read_watch()`. وبذلك تعرض لوحة التحكم أو أداة الطرفية بطاقة ربط واحدة متسقة لأي موصّل جديد.
 
-كما تتحقق الدالة `JisrRuntime::filter_fresh_events` من تطابق `event.tenant == *tenant` لكل حدث وارد، مانعةً أي خطأ برمجي في أحد الموصّلات من تسريب بيانات مستأجر إلى آخر (`RuntimeError::TenantMismatch`).
+كما تتحقق الدالة `ConnectorRuntime::filter_fresh_events` من تطابق `event.tenant == *tenant` لكل حدث وارد، مانعةً أي خطأ برمجي في أحد الموصّلات من تسريب بيانات مستأجر إلى آخر (`RuntimeError::TenantMismatch`).
 
 <details>
 <summary>تتبّع الشيفرة وجدول أنماط المصادقة (`TenantKey` و`AuthFlow` و`ConnectorManifest`)</summary>
 
 ```rust
-use jisr_core::{AuthFlow, Capabilities, ConnectorManifest, TenantKey};
+use opensecond_connector_core::{AuthFlow, Capabilities, ConnectorManifest, TenantKey};
 
 let manifest = ConnectorManifest::new(
     "gmail",
@@ -125,7 +125,7 @@ let org   = TenantKey::new("org_northwind", "slack-ops");     // scope = "org_no
 | **السحب الدوري المحض (`Pure Pull`)** | بطيء (`60s–300s`) | آمن | يهدر الطلبات عند الخمول | 1 |
 | **السحب الهجين في جسر** | فوري عند `PushHint` | يعوّض أي سقوط تلقائيًا | تكيّفي (`60s -> 300s`) | **مسار واحد (`pull`)** |
 
-داخل `JisrRuntime::sync_with_lease`:
+داخل `ConnectorRuntime::sync_with_lease`:
 1. قراءة `latest_cursor` من `StateStore::get_cursor` (إذا كان `None` يبدأ سحبًا تأسيسيًا محدودًا).
 2. تكرار السحب حتى حد `max_pages_per_sync = 32` مع تجديد عقد الحجز `renew_lease` بين كل صفحة والتي تليها.
 3. داخل `run()`: أي جولة تجلب أحداثًا (`emitted > 0`) تعيد عدّاد الخمول إلى الصفر (`60s`)، وبعد `3` جولات فارغة ينتقل الجدول إلى وضع التوفير (`300s`).
@@ -140,20 +140,20 @@ let org   = TenantKey::new("org_northwind", "slack-ops");     // scope = "org_no
 
 - **ماذا يستقبل:** الحمولات الخام المختلفة لكل مزوّد (MIME في البريد، Slack JSON، محادثات الدردشة، مواعيد التقويم).
 - **ما وظيفته:** يحوّل كل رسالة أو حدث إلى بنية <Term id="signal-event" lang="ar">`SignalEvent`</Term> موحّدة تحمل <Term id="external-identity" lang="ar">هوية خارجية ثلاثية (`ExternalIdentity`)</Term> و<Term id="bitemporal-timestamps" lang="ar">طابعين زمنيين مستقلّين</Term> ومراجع مرفقات كسولة (`AttachmentRef`).
-- **ماذا يُخرج:** مظاريف صالحة (`validate()`) تتطابق ثلاثيتها `(source, account, external_id)` مباشرة واحدًا لواحد مع `ExternalKey` في `bunyan-ground`.
+- **ماذا يُخرج:** مظاريف صالحة (`validate()`) تتطابق ثلاثيتها `(source, account, external_id)` مباشرة واحدًا لواحد مع `ExternalKey` في `opensecond-ground`.
 - **مثال واقعي:** بريد أُرسل عند `03:12 UTC` بمرفق PDF حجمه 12 ميغابايت يتحوّل إلى `SignalEvent` يحفظ `occurred_at_utc = 03:12Z` و`received_at_utc = 09:00Z` مع `AttachmentRef { mime_type: "application/pdf", size_bytes: Some(12_582_912), .. }` دون تحميل ملف الـ 12 ميغابايت إلى الذاكرة أو SQLite ما لم يطلبه الوكيل لاحقًا.
 
 <details>
-<summary>خريطة الربط المباشر بين حقول `jisr-core` ووحدات `Bunyan`</summary>
+<summary>خريطة الربط المباشر بين حقول `opensecond-connector-core` ووحدات `OpenSecond Cognition`</summary>
 
-| الحقل في `jisr-core` | دوره داخل جسر | وجهته في `Bunyan` |
+| الحقل في `opensecond-connector-core` | دوره داخل جسر | وجهته في `OpenSecond Cognition` |
 | --- | --- | --- |
-| `ExternalIdentity { source, account, external_id }` | مفتاح منع التكرار الأساسي | `ExternalKey` الحتمي في `bunyan-ground` |
+| `ExternalIdentity { source, account, external_id }` | مفتاح منع التكرار الأساسي | `ExternalKey` الحتمي في `opensecond-ground` |
 | `tenant: TenantKey` | حدّ العزل `(scope, connection_id)` | عزل `ScopeId` عبر جميع الركائز |
-| `thread_key` و`sender_key` | تجميع السياق والمرسل | حواف `ContextGraph` وتجميع `bunyan-wake` |
-| `occurred_at_utc` | وقت حدوث الواقعة عند المزوّد | زمن الصلاحية (`valid time`) في `bunyan-revision` |
-| `received_at_utc` | وقت التقاطها في جسر | زمن المعاملة (`transaction time`) في `bunyan-revision` |
-| `kind`, `body`, `attachments` | نوع الإشارة والنص الصافي والمرفقات الكسولة | تقييم الأهمية في `bunyan-wake` والتلخيص في `bunyan-compact` |
+| `thread_key` و`sender_key` | تجميع السياق والمرسل | حواف `ContextGraph` وتجميع `opensecond-wake` |
+| `occurred_at_utc` | وقت حدوث الواقعة عند المزوّد | زمن الصلاحية (`valid time`) في `opensecond-revision` |
+| `received_at_utc` | وقت التقاطها في جسر | زمن المعاملة (`transaction time`) في `opensecond-revision` |
+| `kind`, `body`, `attachments` | نوع الإشارة والنص الصافي والمرفقات الكسولة | تقييم الأهمية في `opensecond-wake` والتلخيص في `opensecond-compact` |
 
 </details>
 
@@ -161,7 +161,7 @@ let org   = TenantKey::new("org_northwind", "slack-ops");     // scope = "org_no
 
 <span id="component-4"></span>
 
-## المكوّن الرابع: التنسيق والموثوقية (`JisrRuntime`: تسوير العقود، منع التكرار، التراجع، وقاطع الدائرة)
+## المكوّن الرابع: التنسيق والموثوقية (`ConnectorRuntime`: تسوير العقود، منع التكرار، التراجع، وقاطع الدائرة)
 
 - **ماذا يستقبل:** طلبات مزامنة متزامنة من عدّة عمال، وصفحات `SyncBatch`، وأخطاء موصّفة `ConnectorError`.
 - **ما وظيفته:** يمنع الكتابة المتعارضة بـ <Term id="fencing-lease" lang="ar">تسوير العقود (`Fencing Lease`)</Term>، ويضمن تسليمًا <Term id="at-least-once-vs-effectively-once" lang="ar">بأثر لمرة واحدة</Term> عبر <Term id="commit-after-persist" lang="ar">اعتماد المؤشر بعد الحفظ (`Commit-after-Persist`)</Term>، ويدير <Term id="exponential-backoff-jitter" lang="ar">التراجع الأسّي</Term> و<Term id="circuit-breaker" lang="ar">قاطع دائرة المصادقة</Term>.
@@ -169,7 +169,7 @@ let org   = TenantKey::new("org_northwind", "slack-ops");     // scope = "org_no
 
 ### ٤.١ ترتيب الاعتماد بعد الحفظ (Commit-after-Persist)
 
-لأننا لا نستطيع جمع واجهة خارجية مع قاعدة بيانات في معاملة موزّعة واحدة، تفرض `JisrRuntime::persist_batch` أربع خطوات لا تتبدّل:
+لأننا لا نستطيع جمع واجهة خارجية مع قاعدة بيانات في معاملة موزّعة واحدة، تفرض `ConnectorRuntime::persist_batch` أربع خطوات لا تتبدّل:
 ١. استبعاد المكرّر داخل الصفحة وعبر `StateStore::is_duplicate`.
 ٢. تسليم الأحداث الجديدة أولًا عبر `EventSink::emit_batch`.
 ٣. تسجيل الهويات المسلّمة عبر `StateStore::mark_seen`.
@@ -204,7 +204,7 @@ let org   = TenantKey::new("org_northwind", "slack-ops");     // scope = "org_no
 | `8+` | $\min(2 \cdot 2^7, 300)$ | `256s ← 300s` (السقف) | `Warn` |
 | `AuthExpired` / `Fatal` | `None` | متوقف (`Deferred`) | `Down` |
 
-عند تشغيل `cargo run -p jisr-runtime --example walkthrough` تنفّذ المحاكاة عبر `ManualClock` 6 سيناريوهات:
+عند تشغيل `cargo run -p opensecond-connector-runtime --example walkthrough` تنفّذ المحاكاة عبر `ManualClock` 6 سيناريوهات:
 1. استيقاظ فوري عبر `PushHint` لـ `owner:gmail-primary` (`gm-100`).
 2. سحب احتياطي متكيّف وإزالة تكرار متداخل لـ `sl-200` و`sl-201`.
 3. تنافس عقد بين `worker-a` و`worker-b` مع إثبات رفض `StoreError::LeaseLost`.
@@ -214,7 +214,7 @@ let org   = TenantKey::new("org_northwind", "slack-ops");     // scope = "org_no
 <details>
 <summary>اختبر فهمك: ماذا لو انهار العامل بعد `emit_batch` (الخطوة 3) وقبل `mark_seen` (الخطوة 4)؟</summary>
 
-عند إعادة التشغيل يبقى المؤشر عند `cursor_k` ولم تُسجّل المفاتيح بعد في `jisr_dedupe`، فتعيد `JisrRuntime` إرسال الدفعة الواحدة تلك إلى `EventSink::emit_batch`. لكن في `SqliteStore` يحمل جدول `jisr_events` قيد `UNIQUE (scope, connection_id, source, account, external_id)` ويستخدم `INSERT OR IGNORE`، فيتجاهل الصفوف المكرّرة بصمت، ثم تسجل `mark_seen` المفاتيح ويتقدم المؤشر بأمان.
+عند إعادة التشغيل يبقى المؤشر عند `cursor_k` ولم تُسجّل المفاتيح بعد في `connector_dedupe`، فتعيد `ConnectorRuntime` إرسال الدفعة الواحدة تلك إلى `EventSink::emit_batch`. لكن في `SqliteStore` يحمل جدول `connector_events` قيد `UNIQUE (scope, connection_id, source, account, external_id)` ويستخدم `INSERT OR IGNORE`، فيتجاهل الصفوف المكرّرة بصمت، ثم تسجل `mark_seen` المفاتيح ويتقدم المؤشر بأمان.
 
 </details>
 
@@ -229,15 +229,15 @@ let org   = TenantKey::new("org_northwind", "slack-ops");     // scope = "org_no
 - **ماذا يستقبل:** استدعاءات المنافذ غير المتزامنة عبر `BoxFuture` بدون أي احتكار لمكتبة async أو proc-macros.
 - **ما وظيفته:** يطبّق نمط <Term id="functional-core-imperative-shell" lang="ar">النواة الوظيفية الصافية والقشرة التنفيذية</Term> ويفصل أسرار المصادقة (`SecretStore`) فيزيائيًا عن حالة التشغيل والأحداث (`StateStore` و`EventSink`).
 - **ماذا يُخرج:** محوّل تخزين قابل للتبديل يبدأ من SQLite المدمج (<Term id="wal-mode" lang="ar">وضع WAL</Term> في `SqliteStore`) وينتقل إلى Postgres في السحابة دون تغيير سطر واحد في النواة أو المحرك.
-- **مثال واقعي:** على الجهاز المحلي يفتح `SqliteStore::open("jisr.db")` القاعدة مع تفعيل `WAL` و`busy_timeout = 5000` وهجرات مرقّمة (`schema_migrations`)، بينما تبقى مفاتيح OAuth محفوظة في `SecretStore` (مثل Keychain أو Vault) بعيدًا عن ملفات الحالة والسجلات.
+- **مثال واقعي:** على الجهاز المحلي يفتح `SqliteStore::open("connectors.db")` القاعدة مع تفعيل `WAL` و`busy_timeout = 5000` وهجرات مرقّمة (`schema_migrations`)، بينما تبقى مفاتيح OAuth محفوظة في `SecretStore` (مثل Keychain أو Vault) بعيدًا عن ملفات الحالة والسجلات.
 
-وملاحظة دقيقة في `jisr-sqlite`: عند استدعاء `release_lease` يقوم بتفريغ `owner_id = NULL` وتصفير `expires_at_utc = 0` دون حذف الصف من `jisr_leases`؛ وذلك كي يبقى عدّاد `fencing_token` تصاعديًا دائمًا حتى بعد تحرير القفل أو إعادة فتح القاعدة.
+وملاحظة دقيقة في `opensecond-connector-sqlite`: عند استدعاء `release_lease` يقوم بتفريغ `owner_id = NULL` وتصفير `expires_at_utc = 0` دون حذف الصف من `connector_leases`؛ وذلك كي يبقى عدّاد `fencing_token` تصاعديًا دائمًا حتى بعد تحرير القفل أو إعادة فتح القاعدة.
 
 <details>
-<summary>مخطط الجداول الخمسة في `jisr-sqlite` ومقارنة التوسّع نحو Postgres</summary>
+<summary>مخطط الجداول الخمسة في `opensecond-connector-sqlite` ومقارنة التوسّع نحو Postgres</summary>
 
 ```sql
-CREATE TABLE IF NOT EXISTS jisr_cursors (
+CREATE TABLE IF NOT EXISTS connector_cursors (
     scope TEXT NOT NULL,
     connection_id TEXT NOT NULL,
     token TEXT NOT NULL,
@@ -245,7 +245,7 @@ CREATE TABLE IF NOT EXISTS jisr_cursors (
     PRIMARY KEY (scope, connection_id)
 );
 
-CREATE TABLE IF NOT EXISTS jisr_dedupe (
+CREATE TABLE IF NOT EXISTS connector_dedupe (
     scope TEXT NOT NULL,
     connection_id TEXT NOT NULL,
     source TEXT NOT NULL,
@@ -255,7 +255,7 @@ CREATE TABLE IF NOT EXISTS jisr_dedupe (
     PRIMARY KEY (scope, connection_id, source, account, external_id)
 );
 
-CREATE TABLE IF NOT EXISTS jisr_leases (
+CREATE TABLE IF NOT EXISTS connector_leases (
     scope TEXT NOT NULL,
     connection_id TEXT NOT NULL,
     owner_id TEXT,
@@ -264,7 +264,7 @@ CREATE TABLE IF NOT EXISTS jisr_leases (
     PRIMARY KEY (scope, connection_id)
 );
 
-CREATE TABLE IF NOT EXISTS jisr_health (
+CREATE TABLE IF NOT EXISTS connector_health (
     scope TEXT NOT NULL,
     connection_id TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('ok', 'warn', 'down', 'off')),
@@ -275,7 +275,7 @@ CREATE TABLE IF NOT EXISTS jisr_health (
     PRIMARY KEY (scope, connection_id)
 );
 
-CREATE TABLE IF NOT EXISTS jisr_events (
+CREATE TABLE IF NOT EXISTS connector_events (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     scope TEXT NOT NULL,
     connection_id TEXT NOT NULL,
@@ -295,7 +295,7 @@ CREATE TABLE IF NOT EXISTS jisr_events (
 );
 ```
 
-| المعيار | `jisr-sqlite` (حيّ الآن) | `jisr-postgres` (مخطّط) |
+| المعيار | `opensecond-connector-sqlite` (حيّ الآن) | `opensecond-connector-postgres` (مخطّط) |
 | --- | --- | --- |
 | بيئة التشغيل | سطح المكتب، CLI، خادم منفرد | عدّة عمال موزعين في السحابة |
 | التزامن | `WAL` + `busy_timeout = 5000` + `Mutex` | معاملات MVCC وأقفال `FOR UPDATE` |
@@ -313,7 +313,7 @@ CREATE TABLE IF NOT EXISTS jisr_events (
 - **ماذا يستقبل:** طلب فعل صريح وموافق عليه `ActionRequest { tenant, idempotency_key, action, payload }` مع الاعتمادات من `SecretStore`.
 - **ما وظيفته:** يفرض <Term id="outbound-capability-isolation" lang="ar">عزل قدرات الكتابة الصادرة</Term> في نظام الأنواع بحيث لا تمتلك حلقة المزامنة الخلفية أي طريق لتنفيذ أوامر كتابة أو أدوات MCP، مع اشتراط وجود <Term id="idempotency-key" lang="ar">مفتاح منع التكرار (`idempotency_key`)</Term> في كل طلب خارجي.
 - **ماذا يُخرج:** إيصال تنفيذ صريح `ActionReceipt { external_id, completed_at_utc, metadata }` أو تصنيف خطأ موصّف `ConnectorError`.
-- **مثال واقعي:** إذا قرّر الوكيل إنشاء مسودة بريد أو الرد في Slack، يمر الطلب عبر `ActionConnector::execute` بمفتاح `idempotency_key = "reply-thread-42-1"`. لو انقطع الاتصال أثناء انتظار الرد، تعيد المحاولة إرسال المفتاح نفسه فلا تتكرّر المسودة؛ في حين يستحيل برمجيًا على `JisrRuntime` استدعاء `ActionConnector` أصلًا.
+- **مثال واقعي:** إذا قرّر الوكيل إنشاء مسودة بريد أو الرد في Slack، يمر الطلب عبر `ActionConnector::execute` بمفتاح `idempotency_key = "reply-thread-42-1"`. لو انقطع الاتصال أثناء انتظار الرد، تعيد المحاولة إرسال المفتاح نفسه فلا تتكرّر المسودة؛ في حين يستحيل برمجيًا على `ConnectorRuntime` استدعاء `ActionConnector` أصلًا.
 
 <ReadWriteSeparationSvg lang="ar" />
 
@@ -362,12 +362,12 @@ $$
    - تنزيل ملفات PDF أو مقاطع الفيديو مباشرة داخل `SyncBatch` يفجّر الذاكرة ويبطئ SQLite. حفظ `AttachmentRef` كبيانات وصفية خفيفة فقط يحفظ سرعة السحب واستقرار المخزن.
 ٥. **حدود تشغيلية أخرى:**
    - **تعديل العناصر السابقة (`Edits`):** لأن `ExternalIdentity` يحجب تكرار المعرّف نفسه، على موصّلات التقاويم أو المستندات القابلة للتعديل إلحاق رقم نسخة مثل `"evt-42@v3"`.
-   - **مهلة HTTP مقارنة بـ `lease_ttl_secs`:** لأن `JisrRuntime` يجدّد العقد *بين* الصفحات، يجب أن تكون مهلة طلب الشبكة أقصر بوضوح من مهلة القفل (مثل `10s` للطلب مقابل `30s` للقفل).
+   - **مهلة HTTP مقارنة بـ `lease_ttl_secs`:** لأن `ConnectorRuntime` يجدّد العقد *بين* الصفحات، يجب أن تكون مهلة طلب الشبكة أقصر بوضوح من مهلة القفل (مثل `10s` للطلب مقابل `30s` للقفل).
 
 <details>
 <summary>مثال تطبيقي: التعافي من انتهاء المؤشر (`410 Gone`) وحساب أثر التشتيت العشوائي</summary>
 
-١. **استعادة `410 Gone` في Gmail:** عند انتهاء صلاحية `hist-100` القديمة، يطلب الموصّل قائمة محدودة لآخر 14 يومًا (`newer_than:14d`) ويستخرج `historyId` حديثًا. الرسائل الموجودة سابقًا في `jisr_dedupe` تُحجب تلقائيًا ويُمرّر الجديد فقط.
+١. **استعادة `410 Gone` في Gmail:** عند انتهاء صلاحية `hist-100` القديمة، يطلب الموصّل قائمة محدودة لآخر 14 يومًا (`newer_than:14d`) ويستخرج `historyId` حديثًا. الرسائل الموجودة سابقًا في `connector_dedupe` تُحجب تلقائيًا ويُمرّر الجديد فقط.
 ٢. **حساب التدافع لـ 1,000 اتصال عند الإخفاق الرابع ($2 \cdot 2^3 = 16\text{ s}$):** بلا تشتيت تعود الألف اتصال كلها في الثانية 16 بالضبط (ذروة 1,000 طلب/ثانية)، ومع التشتيت العشوائي تتوزع إلى نحو `62.5` طلب/ثانية فقط على مدى 16 ثانية.
 
 </details>
@@ -376,7 +376,7 @@ $$
 
 ## اقرأ الحزم وشغّل المحاكاة
 
-- **تصفّح الشيفرة:** [`jisr-core`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-core) · [`jisr-runtime`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-runtime) · [`jisr-sqlite`](https://github.com/aboudzein/jisr/tree/main/crates/jisr-sqlite)
-- **تشغيل المحاكاة الكاملة:** `cargo run -p jisr-runtime --example walkthrough`
+- **تصفّح الشيفرة:** [`opensecond-connector-core`](https://github.com/opensecond/connectors/tree/main/crates/opensecond-connector-core) · [`opensecond-connector-runtime`](https://github.com/opensecond/connectors/tree/main/crates/opensecond-connector-runtime) · [`opensecond-connector-sqlite`](https://github.com/opensecond/connectors/tree/main/crates/opensecond-connector-sqlite)
+- **تشغيل المحاكاة الكاملة:** `cargo run -p opensecond-connector-runtime --example walkthrough`
 - **المعجم الكامل:** [المعجم التقني ثنائي اللغة (20 مصطلحًا)](/ar/glossary/)
-- **استكمل الرحلة في بُنيان:** [الموقع البصري لمشروع بُنيان ←](https://bunyan.craftnotes.dev/)
+- **استكمل الرحلة في OpenSecond Cognition:** [الموقع البصري لمشروع OpenSecond Cognition ←](https://bunyan.craftnotes.dev/)

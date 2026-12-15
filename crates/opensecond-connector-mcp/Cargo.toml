@@ -1,0 +1,26 @@
+[package]
+name = "opensecond-connector-mcp"
+description = "Streamable-HTTP Model Context Protocol (MCP) connector for OpenSecond Connectors supporting session lifecycle, tool-list hash caching, SSE/JSON parsing, byte-cap enforcement, and ActionConnector execution."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+opensecond-connector-core = { path = "../opensecond-connector-core" }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+opensecond-connector-runtime = { path = "../opensecond-connector-runtime" }
+wiremock.workspace = true
+
+[lints]
+workspace = true

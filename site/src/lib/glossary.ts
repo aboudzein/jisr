@@ -17,17 +17,17 @@ export const MODULE_META: Record<
     arPath: withBase('/ar/architecture/'),
   },
   core: {
-    crateName: 'jisr-core',
+    crateName: 'opensecond-connector-core',
     enPath: withBase('/architecture/#component-1-identity-manifest'),
     arPath: withBase('/ar/architecture/#component-1'),
   },
   runtime: {
-    crateName: 'jisr-runtime',
+    crateName: 'opensecond-connector-runtime',
     enPath: withBase('/architecture/#component-4-coordination-reliability'),
     arPath: withBase('/ar/architecture/#component-4'),
   },
   sqlite: {
-    crateName: 'jisr-sqlite',
+    crateName: 'opensecond-connector-sqlite',
     enPath: withBase('/architecture/#component-5-persistence-secret-ports'),
     arPath: withBase('/ar/architecture/#component-5'),
   },

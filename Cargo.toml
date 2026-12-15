@@ -8,7 +8,7 @@ edition = "2024"
 rust-version = "1.85"
 authors = ["aboudzein"]
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/aboudzein/jisr"
+repository = "https://github.com/opensecond/connectors"
 publish = false
 
 [workspace.dependencies]

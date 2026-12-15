@@ -1,0 +1,2 @@
+# Product names that are not code identifiers in doc comments.
+doc-valid-idents = ["OpenSecond", ".."]

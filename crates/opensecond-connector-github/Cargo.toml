@@ -1,0 +1,31 @@
+[package]
+name = "opensecond-connector-github"
+description = "Inbound GitHub connector for OpenSecond Connectors: constant-time HMAC-SHA256 webhook verification and ETag/rate-limit aware REST API v3 cursor polling."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+hex = "0.4"
+hmac = "0.12"
+httpdate = "1"
+opensecond-connector-core = { path = "../opensecond-connector-core" }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "http2", "charset"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+subtle = "2"
+thiserror.workspace = true
+
+[dev-dependencies]
+opensecond-connector-runtime = { path = "../opensecond-connector-runtime" }
+opensecond-connector-sqlite = { path = "../opensecond-connector-sqlite" }
+tokio.workspace = true
+wiremock = "0.6"
+
+[lints]
+workspace = true

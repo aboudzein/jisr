@@ -8,11 +8,11 @@ interface Props {
 const { lang = 'en' } = Astro.props;
 const isAr = lang === 'ar';
 const ariaLabel = isAr
-  ? 'مخطط المكوّنات الستة في جسر وتسليم الإشارات إلى بُنيان'
-  : 'Jisr 6-component architecture handing clean SignalEvents into Bunyan';
+  ? 'مخطط المكوّنات الستة في جسر وتسليم الإشارات إلى OpenSecond Cognition'
+  : 'OpenSecond Connectors 6-component architecture handing clean SignalEvents into OpenSecond Cognition';
 const caption = isAr
-  ? 'معمارية جسر ذات المكوّنات الستة: من بطاقة الموصّل والسحب الهجين وصولًا إلى بُنيان مع عزل أفعال الكتابة الصادرة.'
-  : 'All 6 Jisr components: pure contracts (jisr-core) + runtime safeguards (jisr-runtime) + ports (jisr-sqlite) handing clean signals to Bunyan, with outbound writes isolated.';
+  ? 'معمارية جسر ذات المكوّنات الستة: من بطاقة الموصّل والسحب الهجين وصولًا إلى OpenSecond Cognition مع عزل أفعال الكتابة الصادرة.'
+  : 'All 6 OpenSecond Connectors components: pure contracts (opensecond-connector-core) + runtime safeguards (opensecond-connector-runtime) + ports (opensecond-connector-sqlite) handing clean signals to OpenSecond Cognition, with outbound writes isolated.';
 ---
 
 <figure class="diagram-figure">
@@ -30,7 +30,7 @@ const caption = isAr
         </marker>
       </defs>
 
-      <!-- Top horizontal pipeline: 1 -> 2 -> 3 -> 4 -> Bunyan -->
+      <!-- Top horizontal pipeline: 1 -> 2 -> 3 -> 4 -> OpenSecond Cognition -->
       <!-- Box 1: Identity & Manifest -->
       <rect x="16" y="24" width="132" height="84" rx="8" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
       <text x="26" y="44" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--accent)">1. IDENTITY</text>
@@ -69,7 +69,7 @@ const caption = isAr
 
       <!-- Box 4: Coordination & Reliability -->
       <rect x="500" y="20" width="244" height="92" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.7" />
-      <text x="512" y="40" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--accent)">4. JISR RUNTIME</text>
+      <text x="512" y="40" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--accent)">4. CONNECTOR RUNTIME</text>
       <text x="512" y="60" font-family="var(--font-sans)" font-size="11.5" font-weight="600" fill="var(--text)">
         {isAr ? 'تسوير العقود + منع التكرار' : 'Lease Fence + Dedupe'}
       </text>
@@ -78,7 +78,7 @@ const caption = isAr
       </text>
       <text x="512" y="96" font-family="var(--font-mono)" font-size="10" fill="var(--muted)">Health: Ok | Warn | Down | Off</text>
 
-      <!-- Vertical connectors from Box 4 down to Box 5 (Ports) & Right to Bunyan -->
+      <!-- Vertical connectors from Box 4 down to Box 5 (Ports) & Right to OpenSecond Cognition -->
       <line x1="570" y1="112" x2="570" y2="152" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#m-handoff-accent)" />
       <line x1="690" y1="112" x2="690" y2="152" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#m-handoff-muted)" />
 
@@ -94,17 +94,17 @@ const caption = isAr
         SecretStore isolated (OAuth / API keys)
       </text>
 
-      <!-- Downstream Handoff: Bunyan -->
+      <!-- Downstream Handoff: OpenSecond Cognition -->
       <rect x="630" y="156" width="114" height="94" rx="8" fill="var(--ok-soft)" stroke="var(--ok)" stroke-width="1.6" />
-      <text x="642" y="176" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--ok)">BUNYAN</text>
-      <text x="642" y="196" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--text)">bunyan-ground</text>
+      <text x="642" y="176" font-family="var(--font-mono)" font-size="10.5" font-weight="700" fill="var(--ok)">COGNITION</text>
+      <text x="642" y="196" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--text)">opensecond-ground</text>
       <text x="642" y="211" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">ExternalKey</text>
-      <text x="642" y="228" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--text)">bunyan-wake</text>
+      <text x="642" y="228" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--text)">opensecond-wake</text>
       <text x="642" y="242" font-family="var(--font-sans)" font-size="9.5" fill="var(--muted)">
         {isAr ? 'أحداث بلا تكرار' : 'Clean salience'}
       </text>
 
-      <!-- Arrow from EventSink to Bunyan -->
+      <!-- Arrow from EventSink to OpenSecond Cognition -->
       <line x1="612" y1="202" x2="626" y2="202" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#m-handoff-accent)" />
 
       <!-- Box 6: Outbound Capabilities (Isolated on separate bottom lane) -->
@@ -122,13 +122,13 @@ const caption = isAr
       <!-- Bottom Legend / Boundary Banner -->
       <rect x="16" y="274" width="728" height="72" rx="8" fill="var(--bg)" stroke="var(--border)" stroke-width="1.2" />
       <text x="30" y="297" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--accent)">
-        FUNCTIONAL CORE (jisr-core)
+        FUNCTIONAL CORE (opensecond-connector-core)
       </text>
       <text x="220" y="297" font-family="var(--font-sans)" font-size="11" fill="var(--text)">
         {isAr ? 'صفر شبكة / صفر قاعدة بيانات — فقط أنواع وعقود ومنافذ BoxFuture' : 'Zero network, zero SQL, zero executor lock-in (components 1, 3, ports)'}
       </text>
       <text x="30" y="324" font-family="var(--font-mono)" font-size="11" font-weight="700" fill="var(--text)">
-        IMPERATIVE SHELL (jisr-runtime + jisr-sqlite)
+        IMPERATIVE SHELL (opensecond-connector-runtime + opensecond-connector-sqlite)
       </text>
       <text x="330" y="324" font-family="var(--font-sans)" font-size="11" fill="var(--muted)">
         {isAr ? 'العقود الزمنية + المزامنة + WAL (المكوّنات 2، 4، 5، 6)' : 'Tokio select loop, leases, retries, SQLite WAL (2, 4, 5, 6)'}

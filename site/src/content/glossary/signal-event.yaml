@@ -5,12 +5,12 @@ en:
   full_explanation: |
     Upstream applications expose wildly different JSON shapes—nested MIME parts in Gmail, block-kit arrays in Slack, JIDs in WhatsApp, or ICS recurrence rules in Calendar. If downstream reasoning and memory crates had to understand every provider schema, adding one connector would touch the entire stack.
 
-    `jisr_core::SignalEvent` establishes one canonical inbound envelope:
+    `opensecond_connector_core::SignalEvent` establishes one canonical inbound envelope:
     - **Routing & identity:** `tenant: TenantKey`, `source`, `account`, `external_id`, optional `thread_key` and `sender_key`.
     - **Bi-temporal clocks:** `occurred_at_utc` (upstream origin) and `received_at_utc` (ingestion wall time).
     - **Structured content:** `kind: SignalKind` (`Message`, `CalendarEvent`, `Document`, `Task`, `Status`, `Custom`), normalized `headers`, plain/markdown `body`, lightweight `AttachmentRef` pointers, and lossless `metadata`.
 
-    Because every `SignalEvent` guarantees `validate()` invariants before leaving `JisrRuntime`, downstream siblings like `bunyan-ground` and `bunyan-wake` consume all sources identically.
+    Because every `SignalEvent` guarantees `validate()` invariants before leaving `ConnectorRuntime`, downstream siblings like `opensecond-ground` and `opensecond-wake` consume all sources identically.
 
 ar:
   title: "مظروف الإشارة الموحّد (SignalEvent)"
@@ -19,7 +19,7 @@ ar:
   full_explanation: |
     كل منصة خارجية تفرض صيغة خاصة بها: أجزاء MIME في البريد، أو مصفوفات Blocks في الدردشة، أو حقول ICS في التقويم. لو اضطرت طبقات الذاكرة والاستنتاج لفهم كل صيغة على حدة، لصار إضافة أي موصّل جديد عبئًا على المشروع كله.
 
-    تقدّم بنية `SignalEvent` في `jisr-core` قالبًا موحّدًا للإشارات الواردة يضمّ:
+    تقدّم بنية `SignalEvent` في `opensecond-connector-core` قالبًا موحّدًا للإشارات الواردة يضمّ:
     - **الهوية والتوجيه:** `tenant: TenantKey`، و`source` و`account` و`external_id`، مع `thread_key` و`sender_key` للربط بسياق المحادثة والمرسل.
     - **الزمن الثنائي:** `occurred_at_utc` (وقت الحدث عند المصدر) و`received_at_utc` (وقت وصوله إلى جسر).
     - **المحتوى المهيكَل:** التصنيف `kind: SignalKind` (مثل رسالة أو موعد أو وثيقة أو مهمة)، و`headers` و`body` النصّي، ومؤشرات المرفقات الخفيفة `AttachmentRef`، وحقل `metadata` لحفظ أي بيانات إضافية دون ضياع.

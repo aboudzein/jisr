@@ -19,11 +19,11 @@ const payloadJson = JSON.stringify(toPopoverPayload(selectedEntries)).replace(
 );
 ---
 
-<script type="application/json" id="jisr-glossary-data" data-default-lang={lang} set:html={payloadJson} />
+<script type="application/json" id="connectors-glossary-data" data-default-lang={lang} set:html={payloadJson} />
 
 <script>
   (() => {
-    const dataEl = document.getElementById('jisr-glossary-data');
+    const dataEl = document.getElementById('connectors-glossary-data');
     if (!dataEl || dataEl.dataset.initialized === 'true') return;
     dataEl.dataset.initialized = 'true';
 

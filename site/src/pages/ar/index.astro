@@ -6,79 +6,79 @@ import { SITE_ORIGIN } from '../../lib/glossary';
 
 const liveCrates = [
   {
-    crateName: 'jisr-core',
+    crateName: 'opensecond-connector-core',
     status: 'مباشر',
     description:
       'عقود صافية بدون شبكة أو قاعدة بيانات: مفاتيح العزل TenantKey، بطاقة التعريف ConnectorManifest، الإشارة الموحّدة SignalEvent، الهوية الخارجية ExternalIdentity، المؤشرات، عقود الحجز، وحالات الصحة.',
-    repoPath: 'crates/jisr-core',
-    docsPath: 'crates/jisr-core/docs/CONCEPTS.md',
+    repoPath: 'crates/opensecond-connector-core',
+    docsPath: 'crates/opensecond-connector-core/docs/CONCEPTS.md',
     sectionAnchor: '#component-1',
   },
   {
-    crateName: 'jisr-runtime',
+    crateName: 'opensecond-connector-runtime',
     status: 'مباشر',
     description:
       'محرك المزامنة غير المتزامن فوق Tokio: السحب الهجين بإشعارات الدفع والمؤشرات، تسوير العقود برقم حقبة، حفظ الأحداث قبل المؤشر لمنع التكرار، التراجع الأسّي، قاطع دائرة المصادقة، ومحاكاة عملية كاملة.',
-    repoPath: 'crates/jisr-runtime',
-    docsPath: 'crates/jisr-runtime/docs/CONCEPTS.md',
-    walkthroughPath: 'crates/jisr-runtime/examples/walkthrough.rs',
+    repoPath: 'crates/opensecond-connector-runtime',
+    docsPath: 'crates/opensecond-connector-runtime/docs/CONCEPTS.md',
+    walkthroughPath: 'crates/opensecond-connector-runtime/examples/walkthrough.rs',
     sectionAnchor: '#component-4',
   },
   {
-    crateName: 'jisr-sqlite',
+    crateName: 'opensecond-connector-sqlite',
     status: 'مباشر',
     description:
       'محوّل التخزين المدمج بـ SQLite (عبر rusqlite): وضع WAL للقراءة المتوازية، هجرات مرقّمة schema_migrations، أجيال عقود دائمة، وعزل المستأجرين بـ (scope, connection_id).',
-    repoPath: 'crates/jisr-sqlite',
-    docsPath: 'crates/jisr-sqlite/docs/ADR-003-sqlite-backend.md',
+    repoPath: 'crates/opensecond-connector-sqlite',
+    docsPath: 'crates/opensecond-connector-sqlite/docs/ADR-003-sqlite-backend.md',
     sectionAnchor: '#component-5',
   },
   {
-    crateName: 'jisr-github',
+    crateName: 'opensecond-connector-github',
     status: 'مباشر',
     description:
       'موصل GitHub للاستقبال فقط: تحقق HMAC-SHA256 في زمن ثابت لتوقيعات X-Hub-Signature-256 مع سحب REST v3 يدعم ETag وIf-Modified-Since وحدود المعدل.',
-    repoPath: 'crates/jisr-github',
-    docsPath: 'crates/jisr-github/docs/ADR-004-github-connector.md',
+    repoPath: 'crates/opensecond-connector-github',
+    docsPath: 'crates/opensecond-connector-github/docs/ADR-004-github-connector.md',
     sectionAnchor: '#component-2',
   },
 ];
 
 const plannedCrates = [
   {
-    crateName: 'jisr-postgres',
+    crateName: 'opensecond-connector-postgres',
     description:
       'خلفية Postgres متعددة المستأجرين تنفّذ StateStore وSecretStore وEventSink مع تثبيت ساعات العقود على ساعة الخادم.',
   },
   {
-    crateName: 'jisr-mcp',
+    crateName: 'opensecond-connector-mcp',
     description:
       'جسر بروتوكول MCP عبر مصادقة McpOAuth لربط الخوادم الخارجية بسيل SignalEvent وأفعال ActionConnector المعزولة.',
   },
   {
-    crateName: 'jisr-gmail',
+    crateName: 'opensecond-connector-gmail',
     description:
       'موصل Gmail عبر History API: إشعارات فورية وسحب تدريجي مع مصادقة OAuth2Pkce ومعالجة انتهاء المؤشر.',
   },
   {
-    crateName: 'jisr-slack',
+    crateName: 'opensecond-connector-slack',
     description:
       'موصل Slack يجمع Events API وسحب تاريخ المحادثات مع ربط السلاسل عبر thread_key.',
   },
   {
-    crateName: 'jisr-whatsapp',
+    crateName: 'connectors-whatsapp',
     description:
       'جسر WhatsApp بربط رمز QR وإشارات خفيفة للمرفقات AttachmentRef دون تنزيل عشوائي للوسائط.',
   },
   {
-    crateName: 'jisr-macos',
+    crateName: 'connectors-macos',
     description:
       'جسر محلي لتطبيقات macOS (البريد والرسائل والتقويم والملاحظات) باستخدام أذونات الخصوصية المحلية LocalPermission.',
   },
   {
-    crateName: 'jisr-bunyan',
+    crateName: 'opensecond-connector-cognition',
     description:
-      'مصبّ EventSink مباشر ينقل SignalEvent وExternalIdentity تلقائيًا إلى bunyan-wake وbunyan-ground (ExternalKey).',
+      'مصبّ EventSink مباشر ينقل SignalEvent وExternalIdentity تلقائيًا إلى opensecond-wake وopensecond-ground (ExternalKey).',
   },
 ];
 
@@ -87,7 +87,7 @@ const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
 ---
 
 <Base
-  title="جسر (Jisr)"
+  title="جسر (OpenSecond Connectors)"
   description={SITE.arabicDescription}
   lang="ar"
   alternates={{ en: enUrl, ar: arUrl }}
@@ -96,24 +96,24 @@ const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
     <div class="intro-top">
       <h1>
         <span>جسر</span>
-        <span class="arabic-heading" lang="en" dir="ltr">Jisr</span>
+        <span class="arabic-heading" lang="en" dir="ltr">OpenSecond Connectors</span>
       </h1>
       <LangSwitch lang="ar" enHref={withBase('/')} arHref={withBase('/ar/')} />
     </div>
     <div class="epigraph">
       <p class="epigraph-ar" lang="ar" dir="rtl">
-        الجِسر: ما يُوصَل به بين ضفّتين فيُعبر على ثِقة إلى البُنيان
+        الجِسر: ما يُوصَل به بين ضفّتين فيُعبر على ثِقة إلى الOpenSecond Cognition
       </p>
       <p class="epigraph-en" lang="ar" dir="rtl">
-        <em>جسر (Jisr)</em> — المعبر الموثوق والشقيق المختص بالإدخال والإخراج لمشروع{' '}
-        <a href={SITE.bunyan}>بُنيان (Bunyan)</a>، ينقل الإشارات من التطبيقات الخارجية بنظافة وانتظام إلى بنية الوكلاء.
+        <em>جسر (OpenSecond Connectors)</em> — المعبر الموثوق والشقيق المختص بالإدخال والإخراج لمشروع{' '}
+        <a href={SITE.cognition}>OpenSecond Cognition</a>، ينقل الإشارات من التطبيقات الخارجية بنظافة وانتظام إلى بنية الوكلاء.
       </p>
     </div>
     <p>
       <strong>جسر</strong> هو مشروع Rust 2024 مفتوح المصدر لبناء عقود الموصّلات المعيارية ومحرك السحب الهجين
       (<span dir="ltr">Hybrid Push-Hint + Cursor-Pull</span>). تفصل كل حزمة بين القواعد الصافية، وتنسيق وقت التشغيل،
       ومحوّلات التخزين، لتتعلم هندسة استيعاب الإشارات من المبادئ الأولى وتسلّم أحداثًا نظيفة دون تكرار إلى{' '}
-      <a href={SITE.bunyan}>بُنيان</a>.
+      <a href={SITE.cognition}>OpenSecond Cognition</a>.
     </p>
     <p class="muted">
       <a href={withBase('/ar/architecture/')}>اقرأ الشرح المعماري للمكوّنات الستة ←</a> ·{' '}
@@ -202,7 +202,7 @@ const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
         والمخزن.
       </li>
       <li>
-        شغّل المحاكاة <code dir="ltr">cargo run -p jisr-runtime --example walkthrough</code> وتتبع كل انتقال للقفل
+        شغّل المحاكاة <code dir="ltr">cargo run -p opensecond-connector-runtime --example walkthrough</code> وتتبع كل انتقال للقفل
         واسترداد الانهيار على الطرفية.
       </li>
     </ol>

@@ -9,7 +9,7 @@ en:
     1. **Timestamp polling (`since = last_sync_ts`):** A message stamped 3 seconds behind the provider's clock boundary vanishes permanently between polls unless you track opaque monotonic cursors (`Cursor`) or overlap lookbacks plus `ExternalIdentity` dedupe.
     2. **Multi-node leases:** If separate worker pods compute lease expiration on uncalibrated local clocks, two replicas can overlap.
 
-    `jisr-runtime` decouples timing behind the `Clock` trait (`SystemClock` in production, deterministic `ManualClock` in tests) and couples leases with monotonic `fencing_token` numbers (`StoreError::LeaseLost`), while Postgres/remote `StateStore` backends should anchor lease deadlines to database server time (`NOW()`).
+    `opensecond-connector-runtime` decouples timing behind the `Clock` trait (`SystemClock` in production, deterministic `ManualClock` in tests) and couples leases with monotonic `fencing_token` numbers (`StoreError::LeaseLost`), while Postgres/remote `StateStore` backends should anchor lease deadlines to database server time (`NOW()`).
 
 ar:
   title: "انحراف الساعات بين الأجهزه (Clock Skew)"
@@ -21,7 +21,7 @@ ar:
     ١. **السحب بالوقت الخام (`since = last_sync`):** أي رسالة تسجّلها ساعة مزوّد متأخرة ثوانٍ معدودة قد تسقط بين جولتين للأبد. الحل هو استخدام مؤشرات متسلسلة (`Cursor`) أو نافذة تراجع صغيرة مع إزالة التكرار عبر `ExternalIdentity`.
     ٢. **أقفال العمال الموزّعين:** الاعتماد على ساعة كل عامل لحساب انتهاء القفل يعرّضك لتداخل عاملين معًا.
 
-    لذلك يعزل `jisr-runtime` الوقت عبر واجهة `Clock` (`SystemClock` في الإنتاج و`ManualClock` حتمي للاختبارات)، ويحمي العقود برقم حقبة متزايد (`fencing_token`)، مع التوصية في القواعد المشتركة مثل Postgres باعتماد ساعة الخادم (`NOW()`) لحساب انتهاء العقود.
+    لذلك يعزل `opensecond-connector-runtime` الوقت عبر واجهة `Clock` (`SystemClock` في الإنتاج و`ManualClock` حتمي للاختبارات)، ويحمي العقود برقم حقبة متزايد (`fencing_token`)، مع التوصية في القواعد المشتركة مثل Postgres باعتماد ساعة الخادم (`NOW()`) لحساب انتهاء العقود.
 
 related:
   - bitemporal-timestamps

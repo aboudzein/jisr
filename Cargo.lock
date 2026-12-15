@@ -953,178 +953,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
-name = "jisr-core"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "jisr-github"
-version = "0.1.0"
-dependencies = [
- "hex",
- "hmac",
- "httpdate",
- "jisr-core",
- "jisr-runtime",
- "jisr-sqlite",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "subtle",
- "thiserror",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "jisr-gmail"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "httpdate",
- "jisr-core",
- "jisr-runtime",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "tokio",
- "url",
- "wiremock",
-]
-
-[[package]]
-name = "jisr-google-calendar"
-version = "0.1.0"
-dependencies = [
- "httpdate",
- "jisr-core",
- "jisr-runtime",
- "reqwest",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
- "url",
- "wiremock",
-]
-
-[[package]]
-name = "jisr-mcp"
-version = "0.1.0"
-dependencies = [
- "jisr-core",
- "jisr-runtime",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "jisr-oauth"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "base64 0.22.1",
- "jisr-core",
- "jisr-runtime",
- "rand 0.9.5",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "tokio",
- "url",
- "wiremock",
- "zeroize",
-]
-
-[[package]]
-name = "jisr-outlook"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "hex",
- "httpdate",
- "jisr-core",
- "jisr-runtime",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "subtle",
- "thiserror",
- "tokio",
- "url",
- "wiremock",
-]
-
-[[package]]
-name = "jisr-postgres"
-version = "0.1.0"
-dependencies = [
- "jisr-core",
- "jisr-oauth",
- "jisr-runtime",
- "serde_json",
- "sqlx",
- "tokio",
-]
-
-[[package]]
-name = "jisr-runtime"
-version = "0.1.0"
-dependencies = [
- "jisr-core",
- "serde",
- "serde_json",
- "thiserror",
- "tokio",
-]
-
-[[package]]
-name = "jisr-slack"
-version = "0.1.0"
-dependencies = [
- "hex",
- "hmac",
- "httpdate",
- "jisr-core",
- "jisr-runtime",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "subtle",
- "thiserror",
- "tokio",
- "url",
- "wiremock",
-]
-
-[[package]]
-name = "jisr-sqlite"
-version = "0.1.0"
-dependencies = [
- "jisr-core",
- "jisr-runtime",
- "rusqlite",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "jni"
 version = "0.22.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1319,6 +1147,178 @@ name = "opaque-debug"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
+
+[[package]]
+name = "opensecond-connector-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "opensecond-connector-github"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "hmac",
+ "httpdate",
+ "opensecond-connector-core",
+ "opensecond-connector-runtime",
+ "opensecond-connector-sqlite",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "thiserror",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "opensecond-connector-gmail"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "httpdate",
+ "opensecond-connector-core",
+ "opensecond-connector-runtime",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "url",
+ "wiremock",
+]
+
+[[package]]
+name = "opensecond-connector-google-calendar"
+version = "0.1.0"
+dependencies = [
+ "httpdate",
+ "opensecond-connector-core",
+ "opensecond-connector-runtime",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "url",
+ "wiremock",
+]
+
+[[package]]
+name = "opensecond-connector-mcp"
+version = "0.1.0"
+dependencies = [
+ "opensecond-connector-core",
+ "opensecond-connector-runtime",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
+name = "opensecond-connector-oauth"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "base64 0.22.1",
+ "opensecond-connector-core",
+ "opensecond-connector-runtime",
+ "rand 0.9.5",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "url",
+ "wiremock",
+ "zeroize",
+]
+
+[[package]]
+name = "opensecond-connector-outlook"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "hex",
+ "httpdate",
+ "opensecond-connector-core",
+ "opensecond-connector-runtime",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "thiserror",
+ "tokio",
+ "url",
+ "wiremock",
+]
+
+[[package]]
+name = "opensecond-connector-postgres"
+version = "0.1.0"
+dependencies = [
+ "opensecond-connector-core",
+ "opensecond-connector-oauth",
+ "opensecond-connector-runtime",
+ "serde_json",
+ "sqlx",
+ "tokio",
+]
+
+[[package]]
+name = "opensecond-connector-runtime"
+version = "0.1.0"
+dependencies = [
+ "opensecond-connector-core",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "opensecond-connector-slack"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "hmac",
+ "httpdate",
+ "opensecond-connector-core",
+ "opensecond-connector-runtime",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "thiserror",
+ "tokio",
+ "url",
+ "wiremock",
+]
+
+[[package]]
+name = "opensecond-connector-sqlite"
+version = "0.1.0"
+dependencies = [
+ "opensecond-connector-core",
+ "opensecond-connector-runtime",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+]
 
 [[package]]
 name = "openssl-probe"

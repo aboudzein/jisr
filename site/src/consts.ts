@@ -1,15 +1,15 @@
 export const SITE = {
-  title: 'Jisr',
-  shortTitle: 'Jisr',
+  title: 'OpenSecond Connectors',
+  shortTitle: 'OpenSecond Connectors',
   arabicTitle: 'جسر',
   description:
-    'Modular Rust connector contracts and hybrid push/pull ingestion — carrying external signals cleanly into Bunyan.',
+    'Modular Rust connector contracts and hybrid push/pull ingestion — carrying external signals cleanly into OpenSecond Cognition.',
   arabicDescription:
-    'مكتبات Rust معيارية لعقود الموصّلات والسحب الهجين — تنقل الإشارات الخارجية بأمان وموثوقية إلى بُنيان.',
+    'مكتبات Rust معيارية لعقود الموصّلات والسحب الهجين — تنقل الإشارات الخارجية بأمان وموثوقية إلى OpenSecond Cognition.',
   author: 'aboudzein',
-  github: 'https://github.com/aboudzein/jisr',
-  bunyan: 'https://bunyan.craftnotes.dev/',
-  bunyanGithub: 'https://github.com/aboudzein/bunyan',
+  github: 'https://github.com/opensecond/connectors',
+  cognition: 'https://bunyan.craftnotes.dev/',
+  cognitionGithub: 'https://github.com/opensecond/cognition',
   blog: 'https://aboudzein.github.io',
   basePath: '',
 };

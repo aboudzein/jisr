@@ -5,9 +5,9 @@ en:
   full_explanation: |
     Distributed locks based solely on wall-clock TTLs fail under GC pauses, network stalls, or laptop sleep: Worker A can think it still owns the lock after its TTL expired, then wake up and overwrite Worker B's cursor.
 
-    A **Fencing Lease** solves this by pairing the exclusive lock with a monotonically increasing integer (`fencing_token: u64` in `jisr_core::Lease`). Every time `StateStore::acquire_lease` grants or steals an expired lease for a `TenantKey`, it atomically increments `fencing_token` inside the database (`BEGIN IMMEDIATE` in `SqliteStore`).
+    A **Fencing Lease** solves this by pairing the exclusive lock with a monotonically increasing integer (`fencing_token: u64` in `opensecond_connector_core::Lease`). Every time `StateStore::acquire_lease` grants or steals an expired lease for a `TenantKey`, it atomically increments `fencing_token` inside the database (`BEGIN IMMEDIATE` in `SqliteStore`).
 
-    Even after `release_lease` completes, `jisr_leases` keeps the row (`owner_id = NULL, expires_at_utc = 0`) rather than deleting it, preserving monotonic epoch numbering across restarts and database reopens. Any stale worker calling `renew_lease` with an older token receives `StoreError::LeaseLost` immediately.
+    Even after `release_lease` completes, `connector_leases` keeps the row (`owner_id = NULL, expires_at_utc = 0`) rather than deleting it, preserving monotonic epoch numbering across restarts and database reopens. Any stale worker calling `renew_lease` with an older token receives `StoreError::LeaseLost` immediately.
 
 ar:
   title: "عقد الحجز المُسوَّر برقم حقبة (Fencing Lease)"
@@ -18,7 +18,7 @@ ar:
 
     يحلّ **عقد الحجز المُسوَّر (`Fencing Lease`: قفل بمهلة ورقم جيل تصاعدي)** هذه المشكلة عبر ربط كل `Lease` بعدّاد صحيح متزايد دومًا هو `fencing_token: u64`. عند استدعاء `StateStore::acquire_lease` بداخل معاملة ذرية (`TransactionBehavior::Immediate` في `SqliteStore`)، يرتفع `fencing_token` بمقدار 1 عند كل استحواذ جديد.
 
-    وحتى عند استدعاء `release_lease`، يبقي جدول `jisr_leases` الصف محفوظًا مع تصفير `owner_id` فقط دون حذفه، كي تظل أرقام الأجيال تصاعدية بعد إعادة فتح القاعدة. أي عامل متأخر يحمل رقم حقبة قديم يُقابل برفض حتمي: `StoreError::LeaseLost`.
+    وحتى عند استدعاء `release_lease`، يبقي جدول `connector_leases` الصف محفوظًا مع تصفير `owner_id` فقط دون حذفه، كي تظل أرقام الأجيال تصاعدية بعد إعادة فتح القاعدة. أي عامل متأخر يحمل رقم حقبة قديم يُقابل برفض حتمي: `StoreError::LeaseLost`.
 
 related:
   - clock-skew

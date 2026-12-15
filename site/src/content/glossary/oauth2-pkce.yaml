@@ -9,7 +9,7 @@ en:
     1. Before opening the browser, the client creates a high-entropy random `code_verifier` and sends its SHA-256 hash (`code_challenge`) to the authorization endpoint.
     2. After the user grants consent, the token exchange proves possession of the original `code_verifier` before the provider issues access/refresh tokens.
 
-    In `jisr-core`, `ConnectorManifest` declares `AuthFlow::OAuth2Pkce` (alongside `McpOAuth`, `QrCode`, `ApiKey`, and `LocalPermission`). Resulting tokens live strictly behind the isolated `SecretStore` port—kept separate from `StateStore` so diagnostics, logs, and SQLite sync snapshots never leak credentials.
+    In `opensecond-connector-core`, `ConnectorManifest` declares `AuthFlow::OAuth2Pkce` (alongside `McpOAuth`, `QrCode`, `ApiKey`, and `LocalPermission`). Resulting tokens live strictly behind the isolated `SecretStore` port—kept separate from `StateStore` so diagnostics, logs, and SQLite sync snapshots never leak credentials.
 
 ar:
   title: "مصادقة OAuth 2.0 مع PKCE"

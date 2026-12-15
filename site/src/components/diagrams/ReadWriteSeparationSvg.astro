@@ -12,7 +12,7 @@ const ariaLabel = isAr
   : 'Compile-time separation of inbound IngestConnector and outbound ActionConnector';
 const caption = isAr
   ? 'عزل الصلاحيات على مستوى الأنواع: حلقة السحب الخلفية لا ترى ActionConnector أبدًا، بينما يمر كل فعل خارجي عبر IdempotencyKey وبوابة سياسات مستقلة.'
-  : 'Compile-time capability isolation: JisrRuntime owns only IngestConnector (read, watch), while ActionConnector / MCP writes (act) live behind an explicit policy boundary with ActionRequest::idempotency_key.';
+  : 'Compile-time capability isolation: ConnectorRuntime owns only IngestConnector (read, watch), while ActionConnector / MCP writes (act) live behind an explicit policy boundary with ActionRequest::idempotency_key.';
 ---
 
 <figure class="diagram-figure">
@@ -46,14 +46,14 @@ const caption = isAr
 
       <rect x="222" y="48" width="210" height="50" rx="6" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.4" />
       <text x="232" y="68" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--accent)">IngestConnector::pull</text>
-      <text x="232" y="86" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">JisrRuntime (lease + dedupe)</text>
+      <text x="232" y="86" font-family="var(--font-mono)" font-size="9.5" fill="var(--muted)">ConnectorRuntime (lease + dedupe)</text>
 
       <line x1="432" y1="73" x2="462" y2="73" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#m-rw-accent)" />
 
       <rect x="466" y="48" width="244" height="50" rx="6" fill="var(--bg)" stroke="var(--border)" stroke-width="1.2" />
       <text x="476" y="68" font-family="var(--font-mono)" font-size="10.5" font-weight="600" fill="var(--text)">EventSink -&gt; SignalEvent</text>
       <text x="476" y="86" font-family="var(--font-sans)" font-size="10" fill="var(--ok)">
-        {isAr ? 'أحداث للقراءة فقط نحو بُنيان' : 'Read-only facts into Bunyan'}
+        {isAr ? 'أحداث للقراءة فقط نحو OpenSecond Cognition' : 'Read-only facts into OpenSecond Cognition'}
       </text>
 
       <!-- Shared Foundation Middle Strip -->

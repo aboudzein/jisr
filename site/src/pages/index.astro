@@ -6,79 +6,79 @@ import { SITE_ORIGIN } from '../lib/glossary';
 
 const liveCrates = [
   {
-    crateName: 'jisr-core',
+    crateName: 'opensecond-connector-core',
     status: 'live',
     description:
       'Pure zero-I/O connector contracts: TenantKey, ConnectorManifest, SignalEvent, ExternalIdentity, cursors, fencing leases, health, retry directives, and async ports.',
-    repoPath: 'crates/jisr-core',
-    docsPath: 'crates/jisr-core/docs/CONCEPTS.md',
+    repoPath: 'crates/opensecond-connector-core',
+    docsPath: 'crates/opensecond-connector-core/docs/CONCEPTS.md',
     sectionAnchor: '#component-1-identity-manifest',
   },
   {
-    crateName: 'jisr-runtime',
+    crateName: 'opensecond-connector-runtime',
     status: 'live',
     description:
       'Async Tokio ingestion engine: hybrid push-hint + cursor-pull convergence, lease fencing, commit-after-persist dedupe, typed backoff, auth circuit-breaker, and runnable walkthrough.',
-    repoPath: 'crates/jisr-runtime',
-    docsPath: 'crates/jisr-runtime/docs/CONCEPTS.md',
-    walkthroughPath: 'crates/jisr-runtime/examples/walkthrough.rs',
+    repoPath: 'crates/opensecond-connector-runtime',
+    docsPath: 'crates/opensecond-connector-runtime/docs/CONCEPTS.md',
+    walkthroughPath: 'crates/opensecond-connector-runtime/examples/walkthrough.rs',
     sectionAnchor: '#component-4-coordination-reliability',
   },
   {
-    crateName: 'jisr-sqlite',
+    crateName: 'opensecond-connector-sqlite',
     status: 'live',
     description:
       'Bundled SQLite persistence adapter (rusqlite): WAL mode, versioned schema_migrations, monotonic lease epochs, and multi-tenant (scope, connection_id) isolation for StateStore & EventSink.',
-    repoPath: 'crates/jisr-sqlite',
-    docsPath: 'crates/jisr-sqlite/docs/ADR-003-sqlite-backend.md',
+    repoPath: 'crates/opensecond-connector-sqlite',
+    docsPath: 'crates/opensecond-connector-sqlite/docs/ADR-003-sqlite-backend.md',
     sectionAnchor: '#component-5-persistence-secret-ports',
   },
   {
-    crateName: 'jisr-github',
+    crateName: 'opensecond-connector-github',
     status: 'live',
     description:
       'Inbound-only GitHub connector: constant-time X-Hub-Signature-256 webhook verification + ETag, If-Modified-Since, since, and rate-limit-aware REST v3 cursor polling.',
-    repoPath: 'crates/jisr-github',
-    docsPath: 'crates/jisr-github/docs/ADR-004-github-connector.md',
+    repoPath: 'crates/opensecond-connector-github',
+    docsPath: 'crates/opensecond-connector-github/docs/ADR-004-github-connector.md',
     sectionAnchor: '#component-2-transport-cursor',
   },
 ];
 
 const plannedCrates = [
   {
-    crateName: 'jisr-postgres',
+    crateName: 'opensecond-connector-postgres',
     description:
       'Multi-tenant Postgres backend implementing StateStore, SecretStore, and EventSink with database-anchored lease clocks and row-level isolation.',
   },
   {
-    crateName: 'jisr-mcp',
+    crateName: 'opensecond-connector-mcp',
     description:
       'Model Context Protocol connector adapter bridging external MCP servers via McpOAuth into canonical SignalEvent streams and ActionConnector writes.',
   },
   {
-    crateName: 'jisr-gmail',
+    crateName: 'opensecond-connector-gmail',
     description:
       'Gmail History API push-hint + incremental cursor connector with OAuth2Pkce onboarding and 410 recovery.',
   },
   {
-    crateName: 'jisr-slack',
+    crateName: 'opensecond-connector-slack',
     description:
       'Slack Events API + Conversations history backfill connector with thread_key correlation.',
   },
   {
-    crateName: 'jisr-whatsapp',
+    crateName: 'connectors-whatsapp',
     description:
       'WhatsApp bridge connector with QrCode device pairing and lazy AttachmentRef media pointers.',
   },
   {
-    crateName: 'jisr-macos',
+    crateName: 'connectors-macos',
     description:
       'Local macOS bridge (Mail, Messages, Calendar, Notes) using LocalPermission TCC onboarding.',
   },
   {
-    crateName: 'jisr-bunyan',
+    crateName: 'opensecond-connector-cognition',
     description:
-      'Zero-glue EventSink bridge mapping SignalEvent and ExternalIdentity directly into bunyan-wake and bunyan-ground (ExternalKey).',
+      'Zero-glue EventSink bridge mapping SignalEvent and ExternalIdentity directly into opensecond-wake and opensecond-ground (ExternalKey).',
   },
 ];
 
@@ -89,20 +89,20 @@ const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
 <Base lang="en" alternates={{ en: enUrl, ar: arUrl }}>
   <section class="intro">
     <div class="intro-top">
-      <h1>Jisr</h1>
+      <h1>OpenSecond Connectors</h1>
       <LangSwitch lang="en" enHref={withBase('/')} arHref={withBase('/ar/')} />
     </div>
     <div class="epigraph">
       <p class="epigraph-en">
-        <em>Jisr</em> — a sound bridge joining two banks, the full-I/O connector sibling to{' '}
-        <a href={SITE.bunyan}>Bunyan</a>, carrying external signals cleanly into agent structures.
+        <em>OpenSecond Connectors</em> — a sound bridge joining two banks, the full-I/O connector sibling to{' '}
+        <a href={SITE.cognition}>OpenSecond Cognition</a>, carrying external signals cleanly into agent structures.
       </p>
     </div>
     <p>
-      <strong>Jisr</strong> is a public Rust 2024 multi-crate workspace for modular connector contracts and hybrid
+      <strong>OpenSecond Connectors</strong> is a public Rust 2024 multi-crate workspace for modular connector contracts and hybrid
       push/pull ingestion. Every crate separates pure contracts from async runtime coordination and storage ports so you
       can study ingestion mechanics from first principles and hand clean, deduplicated signals straight to{' '}
-      <a href={SITE.bunyan}>Bunyan</a>.
+      <a href={SITE.cognition}>OpenSecond Cognition</a>.
     </p>
     <p class="muted">
       <a href={withBase('/architecture/')}>Read the 6-component architecture deep-dive →</a> ·{' '}
@@ -117,11 +117,11 @@ const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
     <ul class="module-list">
       <li class="module-card">
         <div class="module-card-head">
-          <span class="module-name">Jisr 6-Component Architecture</span>
+          <span class="module-name">OpenSecond Connectors 6-Component Architecture</span>
           <span class="badge">EN / AR</span>
         </div>
         <p class="module-desc">
-          Starts with a concrete laptop-sleep + 2-replica lease-contention trace before walking through all 6 Jisr
+          Starts with a concrete laptop-sleep + 2-replica lease-contention trace before walking through all 6 OpenSecond Connectors
           components, 6 inline SVG architecture diagrams, crash-recovery invariants, and honest edge cases.
         </p>
         <div class="module-links">
@@ -176,7 +176,7 @@ const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
   </section>
 
   <section>
-    <h2 class="section-title">How to Read a Jisr Crate</h2>
+    <h2 class="section-title">How to Read a OpenSecond Connectors Crate</h2>
     <ol class="reading-steps">
       <li>
         Start with the <a href={withBase('/architecture/')}>visual architecture deep-dive</a> and hover any dotted term
@@ -191,7 +191,7 @@ const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
         and SQLite store.
       </li>
       <li>
-        Run <code>cargo run -p jisr-runtime --example walkthrough</code> and trace every lease, crash recovery, and
+        Run <code>cargo run -p opensecond-connector-runtime --example walkthrough</code> and trace every lease, crash recovery, and
         health transition on stdout.
       </li>
     </ol>

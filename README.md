@@ -7,17 +7,17 @@
 1. **A human studying ingestion and connector systems from first principles** — clean, linear modules explaining push-hint + cursor-pull convergence, commit-after-persist safety, fencing leases, architectural decision records, and runnable simulations.
 2. **A systems engineer embedding modular connectors cleanly** — a zero-I/O contracts core (`opensecond-connector-core`), an async Tokio orchestration engine (`opensecond-connector-runtime`), and multi-tenant persistence adapters scaling from local single-user SQLite (`opensecond-connector-sqlite`) to multi-tenant Postgres services.
 
-Read the visual explainer, 6-component architecture deep-dive, and bilingual glossary on the companion site: **[jisr.craftnotes.dev](https://jisr.craftnotes.dev/)**
+Read the visual explainer, 6-component architecture deep-dive, and glossary on the OpenSecond explainer site: **[opensecond.github.io/connectors/](https://opensecond.github.io/connectors/)**
 
 ## Modules
 
 | Crate | Status | Focus | Explainer |
 | --- | --- | --- | --- |
-| [`opensecond-connector-core`](crates/opensecond-connector-core) | **Live** | Pure zero-I/O contracts: `TenantKey`, `ConnectorManifest`, `SignalEvent`, cursors, leases, health, retry directives, and async ports | [jisr.craftnotes.dev/architecture/](https://jisr.craftnotes.dev/architecture/) |
-| [`opensecond-connector-runtime`](crates/opensecond-connector-runtime) | **Live** | Async Tokio ingestion engine: hybrid push-hint + cursor-pull, lease fencing, commit-after-persist dedupe, backoff, `InMemory*` stores & simulation | [jisr.craftnotes.dev/architecture/](https://jisr.craftnotes.dev/architecture/) |
-| [`opensecond-connector-sqlite`](crates/opensecond-connector-sqlite) | **Live** | Bundled SQLite adapter (`rusqlite`): WAL mode, versioned `schema_migrations`, multi-tenant `(scope, connection_id)` isolation for `StateStore` & `EventSink` | [jisr.craftnotes.dev/architecture/](https://jisr.craftnotes.dev/architecture/) |
-| [`opensecond-connector-github`](crates/opensecond-connector-github) | **Live** | Inbound-only GitHub connector: constant-time `X-Hub-Signature-256` webhook verification + ETag/`If-Modified-Since`/rate-limit-aware REST v3 cursor poller | [jisr.craftnotes.dev/architecture/](https://jisr.craftnotes.dev/architecture/) |
-| [`opensecond-connector-postgres`](crates/opensecond-connector-postgres) | **Live** | Multi-tenant Postgres backend (`sqlx`) with isolated schema migrations, `FOR UPDATE SKIP LOCKED` leases, `EventSink`, and `OAuthTokenStore` | [jisr.craftnotes.dev/architecture/](https://jisr.craftnotes.dev/architecture/) |
+| [`opensecond-connector-core`](crates/opensecond-connector-core) | **Live** | Pure zero-I/O contracts: `TenantKey`, `ConnectorManifest`, `SignalEvent`, cursors, leases, health, retry directives, and async ports | [opensecond.github.io/connectors/architecture/](https://opensecond.github.io/connectors/architecture/) |
+| [`opensecond-connector-runtime`](crates/opensecond-connector-runtime) | **Live** | Async Tokio ingestion engine: hybrid push-hint + cursor-pull, lease fencing, commit-after-persist dedupe, backoff, `InMemory*` stores & simulation | [opensecond.github.io/connectors/architecture/](https://opensecond.github.io/connectors/architecture/) |
+| [`opensecond-connector-sqlite`](crates/opensecond-connector-sqlite) | **Live** | Bundled SQLite adapter (`rusqlite`): WAL mode, versioned `schema_migrations`, multi-tenant `(scope, connection_id)` isolation for `StateStore` & `EventSink` | [opensecond.github.io/connectors/architecture/](https://opensecond.github.io/connectors/architecture/) |
+| [`opensecond-connector-github`](crates/opensecond-connector-github) | **Live** | Inbound-only GitHub connector: constant-time `X-Hub-Signature-256` webhook verification + ETag/`If-Modified-Since`/rate-limit-aware REST v3 cursor poller | [opensecond.github.io/connectors/architecture/](https://opensecond.github.io/connectors/architecture/) |
+| [`opensecond-connector-postgres`](crates/opensecond-connector-postgres) | **Live** | Multi-tenant Postgres backend (`sqlx`) with isolated schema migrations, `FOR UPDATE SKIP LOCKED` leases, `EventSink`, and `OAuthTokenStore` | [opensecond.github.io/connectors/architecture/](https://opensecond.github.io/connectors/architecture/) |
 | [`opensecond-connector-oauth`](crates/opensecond-connector-oauth) | **Live** | OAuth 2.0 PKCE + token lifecycle manager, AES-256-GCM envelope cipher, single-flight refresh locking, and scope narrowing | — |
 | [`opensecond-connector-gmail`](crates/opensecond-connector-gmail) | **Live** | Gmail History API + Pub/Sub push-hint connector with 404 backfill recovery, watch renewal, and RFC 2822 send/reply actions | — |
 | [`opensecond-connector-google-calendar`](crates/opensecond-connector-google-calendar) | **Live** | Google Calendar `syncToken` incremental connector with 410 resync recovery and event create/update/cancel actions | — |
@@ -32,7 +32,7 @@ Read the visual explainer, 6-component architecture deep-dive, and bilingual glo
 
 Every live crate in this workspace follows the same reading path:
 
-1. Start with the bilingual visual explainer at **[jisr.craftnotes.dev/architecture/](https://jisr.craftnotes.dev/architecture/)** (or **[Arabic edition](https://jisr.craftnotes.dev/ar/architecture/)**).
+1. Start with the visual explainer at **[opensecond.github.io/connectors/architecture/](https://opensecond.github.io/connectors/architecture/)**.
 2. **`crates/<name>/README.md`** — scope, module map, and minimal usage snippet.
 3. **`crates/<name>/docs/CONCEPTS.md`** — first-principles mechanics, invariants, and where the models break.
 4. **`crates/<name>/docs/ADR-*.md`** — why the crate is shaped the way it is and which trade-offs were accepted.

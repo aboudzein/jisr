@@ -9,6 +9,7 @@ rust-version = "1.85"
 authors = ["aboudzein"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/opensecond/connectors"
+homepage = "https://opensecond.github.io/connectors/"
 publish = false
 
 [workspace.dependencies]

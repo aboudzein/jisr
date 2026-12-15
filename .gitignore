@@ -1,7 +1,4 @@
 /target
-site/node_modules
-site/dist
-site/.astro
 .DS_Store
 *.swp
 *.db

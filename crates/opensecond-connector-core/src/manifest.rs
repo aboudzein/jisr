@@ -65,6 +65,76 @@ impl Capabilities {
     }
 }
 
+/// Default permission policy a host applies to an action group before the user customizes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionPolicyDefault {
+    /// Run without asking (only valid for non-mutating groups).
+    Allow,
+    /// Ask the user before every call (the safe default).
+    #[default]
+    Ask,
+    /// Never run.
+    Never,
+}
+
+/// A named group of related actions sharing one default permission policy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionGroupSpec {
+    /// Stable machine identifier unique within the manifest (for example `"read"`, `"send"`).
+    pub id: String,
+    /// Short human title (for example `"Send email"`).
+    pub title: String,
+    /// One-sentence explanation shown next to the policy toggle.
+    #[serde(default)]
+    pub description: String,
+    /// Policy applied until the user picks another one.
+    #[serde(default)]
+    pub default_policy: ActionPolicyDefault,
+    /// Whether actions in this group change upstream state.
+    #[serde(default)]
+    pub mutating: bool,
+}
+
+impl ActionGroupSpec {
+    /// Creates a non-mutating group defaulting to [`ActionPolicyDefault::Allow`].
+    pub fn read(
+        id: impl Into<String>,
+        title: impl Into<String>,
+        description: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            title: title.into(),
+            description: description.into(),
+            default_policy: ActionPolicyDefault::Allow,
+            mutating: false,
+        }
+    }
+
+    /// Creates a mutating group defaulting to [`ActionPolicyDefault::Ask`].
+    pub fn mutating(
+        id: impl Into<String>,
+        title: impl Into<String>,
+        description: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            title: title.into(),
+            description: description.into(),
+            default_policy: ActionPolicyDefault::Ask,
+            mutating: true,
+        }
+    }
+
+    /// Overrides the default policy.
+    #[must_use]
+    pub const fn with_default_policy(mut self, policy: ActionPolicyDefault) -> Self {
+        self.default_policy = policy;
+        self
+    }
+}
+
 /// Declarative metadata describing how to onboard and describe a connector.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectorManifest {
@@ -80,6 +150,15 @@ pub struct ConnectorManifest {
     pub setup_steps: Vec<String>,
     /// Declared read / watch / act capability flags.
     pub capabilities: Capabilities,
+    /// Optional catalog category (for example `"email"`, `"calendar"`, `"developer"`).
+    #[serde(default)]
+    pub category: Option<String>,
+    /// Action groups with default permission policies, for permission onboarding.
+    #[serde(default)]
+    pub action_groups: Vec<ActionGroupSpec>,
+    /// Example prompts a host may suggest once the connection is live.
+    #[serde(default)]
+    pub starter_prompts: Vec<String>,
 }
 
 impl ConnectorManifest {
@@ -97,7 +176,31 @@ impl ConnectorManifest {
             auth_flow,
             setup_steps: Vec::new(),
             capabilities: Capabilities::read_only(),
+            category: None,
+            action_groups: Vec::new(),
+            starter_prompts: Vec::new(),
         }
+    }
+
+    /// Sets the catalog category.
+    #[must_use]
+    pub fn with_category(mut self, category: impl Into<String>) -> Self {
+        self.category = Some(category.into());
+        self
+    }
+
+    /// Appends one action group.
+    #[must_use]
+    pub fn with_action_group(mut self, group: ActionGroupSpec) -> Self {
+        self.action_groups.push(group);
+        self
+    }
+
+    /// Appends one starter prompt.
+    #[must_use]
+    pub fn with_starter_prompt(mut self, prompt: impl Into<String>) -> Self {
+        self.starter_prompts.push(prompt.into());
+        self
     }
 
     /// Appends one ordered onboarding instruction step.
@@ -129,7 +232,10 @@ impl ConnectorManifest {
     ///
     /// # Errors
     ///
-    /// Returns [`CoreError::EmptyField`] if `id`, `display_name`, or `description` is blank.
+    /// Returns [`CoreError::EmptyField`] if `id`, `display_name`, `description`, an action
+    /// group `id`/`title`, or a starter prompt is blank, and [`CoreError::InvalidField`] if
+    /// two action groups share an `id` or a mutating group defaults to
+    /// [`ActionPolicyDefault::Allow`].
     pub fn validate(&self) -> Result<(), CoreError> {
         if self.id.trim().is_empty() {
             return Err(CoreError::EmptyField("manifest.id"));
@@ -139,6 +245,30 @@ impl ConnectorManifest {
         }
         if self.description.trim().is_empty() {
             return Err(CoreError::EmptyField("manifest.description"));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for group in &self.action_groups {
+            if group.id.trim().is_empty() {
+                return Err(CoreError::EmptyField("manifest.action_groups.id"));
+            }
+            if group.title.trim().is_empty() {
+                return Err(CoreError::EmptyField("manifest.action_groups.title"));
+            }
+            if !seen.insert(group.id.as_str()) {
+                return Err(CoreError::InvalidField {
+                    field: "manifest.action_groups.id",
+                    reason: "action group ids must be unique",
+                });
+            }
+            if group.mutating && group.default_policy == ActionPolicyDefault::Allow {
+                return Err(CoreError::InvalidField {
+                    field: "manifest.action_groups.default_policy",
+                    reason: "mutating action groups must not default to allow",
+                });
+            }
+        }
+        if self.starter_prompts.iter().any(|p| p.trim().is_empty()) {
+            return Err(CoreError::EmptyField("manifest.starter_prompts"));
         }
         Ok(())
     }

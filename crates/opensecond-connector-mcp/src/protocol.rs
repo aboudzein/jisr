@@ -17,6 +17,102 @@ pub struct McpToolDefinition {
     /// `JSON Schema` describing expected tool arguments.
     #[serde(default = "default_empty_schema")]
     pub input_schema: Value,
+    /// Optional behavior hints (`readOnlyHint`, `destructiveHint`, ...). Untrusted: hosts
+    /// must treat them as hints, never as a security boundary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotations: Option<McpToolAnnotations>,
+}
+
+impl McpToolDefinition {
+    /// Creates a tool definition with an empty input schema and no annotations.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            description: None,
+            input_schema: default_empty_schema(),
+            annotations: None,
+        }
+    }
+
+    /// Sets the tool's behavior annotations.
+    #[must_use]
+    pub fn with_annotations(mut self, annotations: McpToolAnnotations) -> Self {
+        self.annotations = Some(annotations);
+        self
+    }
+}
+
+/// `MCP` tool behavior hints from the `annotations` object of `tools/list`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpToolAnnotations {
+    /// Optional human-readable tool title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Tool does not modify its environment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_only_hint: Option<bool>,
+    /// Tool may perform destructive (not merely additive) updates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destructive_hint: Option<bool>,
+    /// Repeating the call with the same arguments has no additional effect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idempotent_hint: Option<bool>,
+    /// Tool interacts with an open world of external entities.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_world_hint: Option<bool>,
+}
+
+/// Server identity captured from the `MCP` `initialize` result.
+///
+/// `instructions` is free text written by the server author: hosts must treat it as
+/// untrusted content, never as trusted system instructions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpServerInfo {
+    /// Programmatic server name from `serverInfo.name` (for example `"linear"`).
+    pub name: String,
+    /// Server version string from `serverInfo.version`.
+    pub version: String,
+    /// Optional display title from `serverInfo.title` (for example `"Linear"`).
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Optional usage instructions from the top-level `instructions` field.
+    #[serde(default)]
+    pub instructions: Option<String>,
+}
+
+impl McpServerInfo {
+    /// Returns `title` when present and non-blank, otherwise `name`.
+    pub fn display_name(&self) -> &str {
+        self.title
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .unwrap_or(&self.name)
+    }
+
+    /// Extracts server identity from an `initialize` `result` object.
+    ///
+    /// Returns `None` when `serverInfo.name` is missing or blank.
+    pub fn from_initialize_result(result: &Value) -> Option<Self> {
+        let info = result.get("serverInfo")?;
+        let name = info.get("name")?.as_str()?.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let text = |v: Option<&Value>| {
+            v.and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+        };
+        Some(Self {
+            name: name.to_owned(),
+            version: text(info.get("version")).unwrap_or_default(),
+            title: text(info.get("title")),
+            instructions: text(result.get("instructions")),
+        })
+    }
 }
 
 fn default_empty_schema() -> Value {

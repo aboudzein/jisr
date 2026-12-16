@@ -79,7 +79,29 @@ pub(crate) async fn apply_migrations(
 fn migration_definitions(schema: &str) -> Vec<(i64, &'static str, Vec<String>)> {
     let mut v1_statements = core_tables(schema);
     v1_statements.extend(lifecycle_and_oauth_tables(schema));
-    vec![(1, "initial_connector_postgres_schema", v1_statements)]
+    vec![
+        (1, "initial_connector_postgres_schema", v1_statements),
+        (
+            2,
+            "connection_lifecycle_and_scope",
+            connection_lifecycle_columns(schema),
+        ),
+    ]
+}
+
+fn connection_lifecycle_columns(schema: &str) -> Vec<String> {
+    [
+        "label TEXT",
+        "paused_at_utc BIGINT",
+        "paused_by TEXT",
+        "snoozed_until_utc BIGINT",
+        "scope_json TEXT",
+    ]
+    .iter()
+    .map(|column| {
+        format!("ALTER TABLE {schema}.connector_connections ADD COLUMN IF NOT EXISTS {column}")
+    })
+    .collect()
 }
 
 fn core_tables(schema: &str) -> Vec<String> {

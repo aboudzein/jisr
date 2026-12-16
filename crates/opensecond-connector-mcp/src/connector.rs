@@ -1,4 +1,5 @@
-//! Streamable-`HTTP` [`McpConnector`] implementing session lifecycle, tool-list caching, and [`ActionConnector`].
+//! [`McpConnector`]: Streamable-`HTTP` and local `stdio` transports, session lifecycle,
+//! server identity capture, tool-list caching, tool grouping, and [`ActionConnector`].
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -15,11 +16,14 @@ use reqwest::{Client, StatusCode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::classify::{McpToolGroup, classify_tools};
 use crate::config::{McpConnectorConfig, McpServerConfig, mcp_manifest};
 use crate::error::McpError;
 use crate::protocol::{
-    JsonRpcResponse, McpToolDefinition, McpToolList, compute_tool_list_version, parse_jsonrpc_body,
+    JsonRpcResponse, McpServerInfo, McpToolDefinition, McpToolList, compute_tool_list_version,
+    parse_jsonrpc_body,
 };
+use crate::stdio::{StdioProcess, StdioSlots};
 
 const MCP_SESSION_HEADER: &str = "mcp-session-id";
 const MCP_PROTOCOL_VERSION: &str = "2025-03-26";
@@ -72,15 +76,17 @@ impl McpClock for ManualMcpClock {
 struct TenantMcpState {
     session_id: Option<String>,
     cached_tools: Option<McpToolList>,
+    server_info: Option<McpServerInfo>,
 }
 
-/// Streamable-`HTTP` remote `MCP` proxy implementing [`ActionConnector`].
+/// `MCP` client over Streamable-`HTTP` or local `stdio`, implementing [`ActionConnector`].
 pub struct McpConnector {
     manifest: ConnectorManifest,
     client: Client,
     default_server: Option<McpServerConfig>,
     servers: RwLock<BTreeMap<TenantKey, McpServerConfig>>,
     sessions: Mutex<BTreeMap<TenantKey, TenantMcpState>>,
+    stdio: StdioSlots,
     next_id: AtomicU64,
     clock: Arc<dyn McpClock>,
 }
@@ -117,6 +123,7 @@ impl McpConnector {
             default_server: config.default_server,
             servers: RwLock::new(config.servers),
             sessions: Mutex::new(BTreeMap::new()),
+            stdio: Mutex::new(BTreeMap::new()),
             next_id: AtomicU64::new(1),
             clock: Arc::new(SystemMcpClock),
         })
@@ -149,7 +156,80 @@ impl McpConnector {
         }
         let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
         sessions.remove(tenant);
+        drop(sessions);
+        // Dropping the slot kills a running stdio process once no call holds it.
+        self.stdio
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(tenant);
         Ok(())
+    }
+
+    /// Returns the [`McpServerInfo`] captured by the most recent `initialize` for `tenant`.
+    pub fn server_info(&self, tenant: &TenantKey) -> Option<McpServerInfo> {
+        let guard = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.get(tenant).and_then(|s| s.server_info.clone())
+    }
+
+    /// Runs a fresh `initialize` handshake and returns the server's identity
+    /// (for example to show "Found Linear" right after a user adds a server).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConnectorError`] if the handshake fails or the server sent no `serverInfo`.
+    pub async fn discover_server(
+        &self,
+        tenant: &TenantKey,
+        secrets: &dyn SecretStore,
+    ) -> Result<McpServerInfo, ConnectorError> {
+        self.initialize_session(tenant, secrets).await?;
+        self.server_info(tenant).ok_or_else(|| {
+            ConnectorError::fatal("MCP server did not report serverInfo during initialize")
+        })
+    }
+
+    /// Lists tools and groups them into `read`, `change`, and `delete` permission groups.
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`McpConnector::list_tools`] errors.
+    pub async fn tool_groups(
+        &self,
+        tenant: &TenantKey,
+        secrets: &dyn SecretStore,
+    ) -> Result<Vec<McpToolGroup>, ConnectorError> {
+        let list = self.list_tools(tenant, secrets).await?;
+        Ok(classify_tools(&list.tools))
+    }
+
+    /// Forgets the `HTTP` session id and terminates any local `stdio` process for `tenant`.
+    pub async fn close_session(&self, tenant: &TenantKey) {
+        {
+            let mut guard = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(state) = guard.get_mut(tenant) {
+                state.session_id = None;
+            }
+        }
+        let slot = self
+            .stdio
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(tenant);
+        if let Some(slot) = slot {
+            slot.lock().await.take();
+        }
+    }
+
+    /// Returns the process id of the running local `stdio` server for `tenant`, if any.
+    pub async fn stdio_process_id(&self, tenant: &TenantKey) -> Option<u32> {
+        let slot = self
+            .stdio
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(tenant)
+            .cloned()?;
+        let guard = slot.lock().await;
+        guard.as_ref().and_then(StdioProcess::pid)
     }
 
     /// Performs an explicit `initialize` + `notifications/initialized` `MCP` handshake for `tenant`
@@ -164,6 +244,14 @@ impl McpConnector {
         secrets: &dyn SecretStore,
     ) -> Result<Option<String>, ConnectorError> {
         let server = self.resolve_server(tenant)?;
+        if server.transport.is_stdio() {
+            let slot = self.stdio_slot(tenant);
+            let mut guard = slot.lock().await;
+            guard.take();
+            self.ensure_stdio_started(tenant, &server, &mut guard)
+                .await?;
+            return Ok(None);
+        }
         let token = self.resolve_token(tenant, &server, secrets).await?;
         self.perform_initialize(tenant, &server, token.as_deref())
             .await
@@ -292,6 +380,9 @@ impl McpConnector {
         server: &McpServerConfig,
         secrets: &dyn SecretStore,
     ) -> Result<Option<String>, ConnectorError> {
+        if server.transport.is_stdio() {
+            return Ok(None);
+        }
         match secrets.get_secret(tenant, &server.token_secret_key).await {
             Ok(tok) if !tok.trim().is_empty() => Ok(Some(tok)),
             Ok(_) | Err(SecretError::NotFound { .. }) if !server.require_auth => Ok(None),
@@ -341,13 +432,18 @@ impl McpConnector {
             .await
             .map_err(RpcSendError::into_connector)?;
         let session_id = outcome.session_id;
+        let server_info = outcome
+            .rpc
+            .result
+            .as_ref()
+            .and_then(McpServerInfo::from_initialize_result);
         {
             let mut guard = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
-            guard
-                .entry(tenant.clone())
-                .or_default()
-                .session_id
-                .clone_from(&session_id);
+            let state = guard.entry(tenant.clone()).or_default();
+            state.session_id.clone_from(&session_id);
+            if server_info.is_some() {
+                state.server_info = server_info;
+            }
         }
 
         // Best-effort notifications/initialized per MCP specification
@@ -382,6 +478,11 @@ impl McpConnector {
         params: Value,
         timeout_secs: u64,
     ) -> Result<JsonRpcResponse, ConnectorError> {
+        if server.transport.is_stdio() {
+            return self
+                .stdio_rpc(tenant, server, method, &params, timeout_secs)
+                .await;
+        }
         let existing_sid = {
             let guard = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
             guard.get(tenant).and_then(|s| s.session_id.clone())
@@ -411,6 +512,107 @@ impl McpConnector {
                 .map_err(RpcSendError::into_connector)
             }
             Err(RpcSendError::Connector(err)) => Err(err),
+        }
+    }
+
+    fn stdio_slot(&self, tenant: &TenantKey) -> Arc<tokio::sync::Mutex<Option<StdioProcess>>> {
+        self.stdio
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(tenant.clone())
+            .or_default()
+            .clone()
+    }
+
+    /// Spawns and initializes the tenant's stdio server if none is running.
+    async fn ensure_stdio_started(
+        &self,
+        tenant: &TenantKey,
+        server: &McpServerConfig,
+        slot: &mut Option<StdioProcess>,
+    ) -> Result<(), ConnectorError> {
+        if slot.is_some() {
+            return Ok(());
+        }
+        let deadline = Duration::from_secs(server.control_timeout_secs);
+        let started = tokio::time::timeout(deadline, async {
+            let mut process = StdioProcess::spawn(server)?;
+            let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+            let params = json!({
+                "protocolVersion": MCP_PROTOCOL_VERSION,
+                "capabilities": {},
+                "clientInfo": {
+                    "name": server.client_name,
+                    "version": server.client_version,
+                }
+            });
+            let resp = process.request(id, "initialize", &params).await?;
+            let result = unwrap_rpc_result(resp, "initialize")?;
+            process.notify("notifications/initialized", None).await?;
+            Ok::<_, ConnectorError>((process, McpServerInfo::from_initialize_result(&result)))
+        })
+        .await
+        .map_err(|_| {
+            ConnectorError::transient(format!(
+                "MCP stdio server did not finish initialize within {}s",
+                server.control_timeout_secs
+            ))
+        })??;
+
+        let (process, server_info) = started;
+        {
+            let mut guard = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+            let state = guard.entry(tenant.clone()).or_default();
+            state.session_id = None;
+            state.server_info = server_info;
+        }
+        *slot = Some(process);
+        Ok(())
+    }
+
+    /// Sends one request to the tenant's stdio server, (re)starting it if needed.
+    ///
+    /// Any transport failure or timeout discards (kills) the process so the next call
+    /// starts from a clean stream.
+    async fn stdio_rpc(
+        &self,
+        tenant: &TenantKey,
+        server: &McpServerConfig,
+        method: &str,
+        params: &Value,
+        timeout_secs: u64,
+    ) -> Result<JsonRpcResponse, ConnectorError> {
+        let slot = self.stdio_slot(tenant);
+        let mut guard = slot.lock().await;
+        self.ensure_stdio_started(tenant, server, &mut guard)
+            .await?;
+        let Some(process) = guard.as_mut() else {
+            return Err(ConnectorError::fatal("MCP stdio server is not running"));
+        };
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(timeout_secs),
+            process.request(id, method, params),
+        )
+        .await;
+        match outcome {
+            Ok(Ok(resp)) => Ok(resp),
+            Ok(Err(err)) => {
+                guard.take();
+                Err(err)
+            }
+            Err(_) => {
+                let tail = process.stderr_tail();
+                guard.take();
+                let suffix = if tail.trim().is_empty() {
+                    String::new()
+                } else {
+                    format!("; stderr: {}", tail.trim())
+                };
+                Err(ConnectorError::transient(format!(
+                    "MCP stdio `{method}` timed out after {timeout_secs}s{suffix}"
+                )))
+            }
         }
     }
 

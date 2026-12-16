@@ -370,6 +370,9 @@ impl WatchState {
 }
 
 /// Multi-tenant registry metadata associating a [`TenantKey`] with a connector and optional owner.
+///
+/// Lifecycle fields (`label`, `paused_at_utc`, `paused_by`, `snoozed_until_utc`, `scope`)
+/// are `#[serde(default)]` so records serialized before they existed still deserialize.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectionMeta {
     /// Tenant connection identity (`scope`, `connection_id`).
@@ -384,6 +387,21 @@ pub struct ConnectionMeta {
     pub enabled: bool,
     /// `UTC` timestamp of the last metadata update.
     pub updated_at_utc: Timestamp,
+    /// Optional user-chosen display label (for example `"Work inbox"`).
+    #[serde(default)]
+    pub label: Option<String>,
+    /// `UTC` instant the connection was paused; `None` while active.
+    #[serde(default)]
+    pub paused_at_utc: Option<Timestamp>,
+    /// Opaque identifier of whoever paused the connection (user, operator, or policy).
+    #[serde(default)]
+    pub paused_by: Option<String>,
+    /// Sync is temporarily suspended until this `UTC` instant (exclusive).
+    #[serde(default)]
+    pub snoozed_until_utc: Option<Timestamp>,
+    /// Structured, connector-defined resource scope (for example folders, labels, or repositories).
+    #[serde(default)]
+    pub scope: Option<Value>,
 }
 
 impl ConnectionMeta {
@@ -400,7 +418,73 @@ impl ConnectionMeta {
             account_label: None,
             enabled: true,
             updated_at_utc,
+            label: None,
+            paused_at_utc: None,
+            paused_by: None,
+            snoozed_until_utc: None,
+            scope: None,
         }
+    }
+
+    /// Sets an optional user-chosen display label.
+    #[must_use]
+    pub fn with_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Sets the structured resource scope (folders, labels, repositories, ...).
+    #[must_use]
+    pub fn with_scope(mut self, scope: Value) -> Self {
+        self.scope = Some(scope);
+        self
+    }
+
+    /// Returns `true` while the connection is paused (`paused_at_utc` is set).
+    pub const fn is_paused(&self) -> bool {
+        self.paused_at_utc.is_some()
+    }
+
+    /// Returns `true` if a snooze deadline is set and still in the future at `now`.
+    pub fn is_snoozed_at(&self, now: Timestamp) -> bool {
+        self.snoozed_until_utc
+            .is_some_and(|until| !until.is_expired_at(now))
+    }
+
+    /// Returns `true` if background sync should be skipped at `now` (paused or snoozed).
+    pub fn is_sync_suspended_at(&self, now: Timestamp) -> bool {
+        self.is_paused() || self.is_snoozed_at(now)
+    }
+
+    /// Marks the connection paused at `now` by the optional opaque actor `paused_by`.
+    ///
+    /// Re-pausing an already paused connection keeps the original `paused_at_utc`.
+    pub fn pause(&mut self, paused_by: Option<String>, now: Timestamp) {
+        if self.paused_at_utc.is_none() {
+            self.paused_at_utc = Some(now);
+        }
+        self.paused_by = paused_by;
+        self.updated_at_utc = now;
+    }
+
+    /// Clears both the pause marker and any snooze deadline.
+    pub fn resume(&mut self, now: Timestamp) {
+        self.paused_at_utc = None;
+        self.paused_by = None;
+        self.snoozed_until_utc = None;
+        self.updated_at_utc = now;
+    }
+
+    /// Sets (or clears with `None`) the snooze deadline.
+    pub fn snooze(&mut self, until: Option<Timestamp>, now: Timestamp) {
+        self.snoozed_until_utc = until;
+        self.updated_at_utc = now;
+    }
+
+    /// Replaces (or clears with `None`) the structured resource scope.
+    pub fn set_scope(&mut self, scope: Option<Value>, now: Timestamp) {
+        self.scope = scope;
+        self.updated_at_utc = now;
     }
 
     /// Sets an optional owner/user identifier inside `tenant.scope`.

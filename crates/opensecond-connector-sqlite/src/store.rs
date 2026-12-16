@@ -719,29 +719,35 @@ impl SqliteStore {
     fn put_connection_meta_sync(&self, meta: &ConnectionMeta) -> Result<(), StoreError> {
         meta.validate()?;
         let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
-        conn.execute(
-            "INSERT INTO connector_connections (
-                scope, connection_id, connector_id, owner_id,
-                account_label, enabled, updated_at_utc
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             ON CONFLICT(scope, connection_id) DO UPDATE SET
-                connector_id = excluded.connector_id,
-                owner_id = excluded.owner_id,
-                account_label = excluded.account_label,
-                enabled = excluded.enabled,
-                updated_at_utc = excluded.updated_at_utc",
-            params![
-                meta.tenant.scope.as_str(),
-                meta.tenant.connection_id,
-                meta.connector_id,
-                meta.owner_id,
-                meta.account_label,
-                i64::from(meta.enabled),
-                meta.updated_at_utc.unix_secs(),
-            ],
-        )
-        .db_err()?;
-        Ok(())
+        upsert_connection_row(&conn, meta)
+    }
+
+    fn update_connection_meta_sync(
+        &self,
+        tenant: &TenantKey,
+        update: &(dyn Fn(&mut ConnectionMeta) + Send + Sync),
+    ) -> Result<ConnectionMeta, StoreError> {
+        tenant.validate()?;
+        let mut conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .db_err()?;
+        let current = tx
+            .query_row(
+                &format!("{SELECT_CONNECTION_SQL} WHERE scope = ?1 AND connection_id = ?2"),
+                params![tenant.scope.as_str(), tenant.connection_id],
+                decode_connection_row,
+            )
+            .optional()
+            .db_err()?;
+        let Some(mut meta) = current else {
+            return Err(StoreError::ConnectionNotFound(tenant.clone()));
+        };
+        update(&mut meta);
+        meta.validate()?;
+        upsert_connection_row(&tx, &meta)?;
+        tx.commit().db_err()?;
+        Ok(meta)
     }
 
     fn get_connection_meta_sync(
@@ -751,10 +757,7 @@ impl SqliteStore {
         tenant.validate()?;
         let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
         conn.query_row(
-            "SELECT scope, connection_id, connector_id, owner_id,
-                    account_label, enabled, updated_at_utc
-             FROM connector_connections
-             WHERE scope = ?1 AND connection_id = ?2",
+            &format!("{SELECT_CONNECTION_SQL} WHERE scope = ?1 AND connection_id = ?2"),
             params![tenant.scope.as_str(), tenant.connection_id],
             decode_connection_row,
         )
@@ -765,13 +768,9 @@ impl SqliteStore {
     fn list_connections_sync(&self, scope: &ScopeId) -> Result<Vec<ConnectionMeta>, StoreError> {
         let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
         let mut stmt = conn
-            .prepare(
-                "SELECT scope, connection_id, connector_id, owner_id,
-                        account_label, enabled, updated_at_utc
-                 FROM connector_connections
-                 WHERE scope = ?1
-                 ORDER BY connection_id ASC",
-            )
+            .prepare(&format!(
+                "{SELECT_CONNECTION_SQL} WHERE scope = ?1 ORDER BY connection_id ASC"
+            ))
             .db_err()?;
         let rows = stmt
             .query_map(params![scope.as_str()], decode_connection_row)
@@ -936,6 +935,16 @@ impl StateStore for SqliteStore {
     ) -> BoxFuture<'a, Result<Vec<ConnectionMeta>, StoreError>> {
         Box::pin(std::future::ready(self.list_connections_sync(scope)))
     }
+
+    fn update_connection_meta<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        update: &'a (dyn Fn(&mut ConnectionMeta) + Send + Sync),
+    ) -> BoxFuture<'a, Result<ConnectionMeta, StoreError>> {
+        Box::pin(std::future::ready(
+            self.update_connection_meta_sync(tenant, update),
+        ))
+    }
 }
 
 impl EventSink for SqliteStore {
@@ -998,6 +1007,54 @@ fn decode_event_row(row: &Row<'_>) -> rusqlite::Result<Result<SignalEvent, Store
     Ok(parsed)
 }
 
+const SELECT_CONNECTION_SQL: &str = "SELECT scope, connection_id, connector_id, owner_id,
+        account_label, enabled, updated_at_utc, label,
+        paused_at_utc, paused_by, snoozed_until_utc, scope_json
+     FROM connector_connections";
+
+fn upsert_connection_row(conn: &Connection, meta: &ConnectionMeta) -> Result<(), StoreError> {
+    let scope_json = meta
+        .scope
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .json_err()?;
+    conn.execute(
+        "INSERT INTO connector_connections (
+            scope, connection_id, connector_id, owner_id,
+            account_label, enabled, updated_at_utc, label,
+            paused_at_utc, paused_by, snoozed_until_utc, scope_json
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+         ON CONFLICT(scope, connection_id) DO UPDATE SET
+            connector_id = excluded.connector_id,
+            owner_id = excluded.owner_id,
+            account_label = excluded.account_label,
+            enabled = excluded.enabled,
+            updated_at_utc = excluded.updated_at_utc,
+            label = excluded.label,
+            paused_at_utc = excluded.paused_at_utc,
+            paused_by = excluded.paused_by,
+            snoozed_until_utc = excluded.snoozed_until_utc,
+            scope_json = excluded.scope_json",
+        params![
+            meta.tenant.scope.as_str(),
+            meta.tenant.connection_id,
+            meta.connector_id,
+            meta.owner_id,
+            meta.account_label,
+            i64::from(meta.enabled),
+            meta.updated_at_utc.unix_secs(),
+            meta.label,
+            meta.paused_at_utc.map(Timestamp::unix_secs),
+            meta.paused_by,
+            meta.snoozed_until_utc.map(Timestamp::unix_secs),
+            scope_json,
+        ],
+    )
+    .db_err()?;
+    Ok(())
+}
+
 fn decode_connection_row(row: &Row<'_>) -> rusqlite::Result<ConnectionMeta> {
     let scope: String = row.get(0)?;
     let connection_id: String = row.get(1)?;
@@ -1006,6 +1063,21 @@ fn decode_connection_row(row: &Row<'_>) -> rusqlite::Result<ConnectionMeta> {
     let account_label: Option<String> = row.get(4)?;
     let enabled: i64 = row.get(5)?;
     let updated_at: i64 = row.get(6)?;
+    let label: Option<String> = row.get(7)?;
+    let paused_at: Option<i64> = row.get(8)?;
+    let paused_by: Option<String> = row.get(9)?;
+    let snoozed_until: Option<i64> = row.get(10)?;
+    let scope_json: Option<String> = row.get(11)?;
+    let resource_scope = scope_json
+        .map(|raw| serde_json::from_str::<Value>(&raw))
+        .transpose()
+        .map_err(|err| {
+            rusqlite::Error::FromSqlConversionFailure(
+                11,
+                rusqlite::types::Type::Text,
+                Box::new(err),
+            )
+        })?;
     Ok(ConnectionMeta {
         tenant: TenantKey::new(scope, connection_id),
         connector_id,
@@ -1013,6 +1085,11 @@ fn decode_connection_row(row: &Row<'_>) -> rusqlite::Result<ConnectionMeta> {
         account_label,
         enabled: enabled != 0,
         updated_at_utc: Timestamp::from_unix_secs(updated_at),
+        label,
+        paused_at_utc: paused_at.map(Timestamp::from_unix_secs),
+        paused_by,
+        snoozed_until_utc: snoozed_until.map(Timestamp::from_unix_secs),
+        scope: resource_scope,
     })
 }
 

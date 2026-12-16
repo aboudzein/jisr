@@ -13,7 +13,8 @@
 //!
 //! 1. `schema` (`src/schema.rs`) — `WAL` pragmas, `foreign_keys = ON`,
 //!    `schema_migrations`, and multi-tenant `(scope, connection_id)` tables
-//!    (`connector_cursors`, `connector_dedupe`, `connector_leases`, `connector_health`, `connector_events`).
+//!    (`connector_cursors`, `connector_dedupe`, `connector_leases`, `connector_health`, `connector_events`,
+//!    `connector_connections` with label/pause/snooze/scope lifecycle columns since v3).
 //! 2. [`store`] (`src/store.rs`) — [`SqliteStore`] implementing both
 //!    `StateStore` and `EventSink` with `TransactionBehavior::Immediate` lease
 //!    fencing and `INSERT OR IGNORE` sink idempotency.
@@ -27,7 +28,7 @@
 //! use opensecond_connector_sqlite::SqliteStore;
 //!
 //! let store = SqliteStore::open_in_memory()?;
-//! assert_eq!(store.schema_version()?, 2);
+//! assert_eq!(store.schema_version()?, 3);
 //! assert!(store.foreign_keys_enabled()?);
 //!
 //! let tenant = TenantKey::new(ScopeId::owner(), "gmail-primary");

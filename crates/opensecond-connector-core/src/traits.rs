@@ -10,6 +10,9 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use serde_json::Value;
+
+use crate::discovery::DiscoverySummary;
 use crate::error::{ConnectorError, SecretError, SinkError, StoreError};
 use crate::manifest::ConnectorManifest;
 use crate::signal::{AttachmentRef, ExternalIdentity, SignalEvent};
@@ -82,6 +85,22 @@ pub trait WatchConnector: Send + Sync {
         existing: &'a WatchState,
         secrets: &'a dyn SecretStore,
     ) -> BoxFuture<'a, Result<(), ConnectorError>>;
+}
+
+/// Optional read-only connector that summarizes what a fresh connection can access.
+///
+/// Hosts call [`DiscoveryConnector::discover`] right after authorization to show a
+/// short "found N items" summary and to offer resource choices for a connection `scope`.
+pub trait DiscoveryConnector: Send + Sync {
+    /// Returns the declarative onboarding & capability manifest for this connector.
+    fn manifest(&self) -> &ConnectorManifest;
+
+    /// Lists accessible upstream resources for `tenant` without mutating anything.
+    fn discover<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        secrets: &'a dyn SecretStore,
+    ) -> BoxFuture<'a, Result<DiscoverySummary, ConnectorError>>;
 }
 
 /// Asynchronous resolver fetching binary attachment bytes referenced by an [`AttachmentRef`].
@@ -254,6 +273,102 @@ pub trait StateStore: Send + Sync {
     ) -> BoxFuture<'a, Result<Vec<ConnectionMeta>, StoreError>> {
         Box::pin(std::future::ready(Ok(Vec::new())))
     }
+
+    /// Applies `update` to the persisted [`ConnectionMeta`] for `tenant` and stores the result.
+    ///
+    /// The default implementation is a read-modify-write over
+    /// [`StateStore::get_connection_meta`] and [`StateStore::put_connection_meta`].
+    /// Backends shared by several workers should override it with an atomic
+    /// (transactional or row-locked) variant. `update` may be called more than once.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::ConnectionNotFound`] if no metadata exists for `tenant`,
+    /// [`StoreError::Validation`] if the updated record is invalid, or a backend error.
+    fn update_connection_meta<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        update: &'a (dyn Fn(&mut ConnectionMeta) + Send + Sync),
+    ) -> BoxFuture<'a, Result<ConnectionMeta, StoreError>> {
+        Box::pin(async move {
+            let Some(mut meta) = self.get_connection_meta(tenant).await? else {
+                return Err(StoreError::ConnectionNotFound(tenant.clone()));
+            };
+            update(&mut meta);
+            meta.validate()?;
+            self.put_connection_meta(&meta).await?;
+            Ok(meta)
+        })
+    }
+
+    /// Pauses `tenant` at `now_utc`, recording the optional opaque actor `paused_by`.
+    ///
+    /// # Errors
+    ///
+    /// See [`StateStore::update_connection_meta`].
+    fn pause_connection<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        paused_by: Option<&'a str>,
+        now_utc: Timestamp,
+    ) -> BoxFuture<'a, Result<ConnectionMeta, StoreError>> {
+        Box::pin(async move {
+            let update = move |meta: &mut ConnectionMeta| {
+                meta.pause(paused_by.map(str::to_owned), now_utc);
+            };
+            self.update_connection_meta(tenant, &update).await
+        })
+    }
+
+    /// Resumes `tenant`, clearing both the pause marker and any snooze deadline.
+    ///
+    /// # Errors
+    ///
+    /// See [`StateStore::update_connection_meta`].
+    fn resume_connection<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        now_utc: Timestamp,
+    ) -> BoxFuture<'a, Result<ConnectionMeta, StoreError>> {
+        Box::pin(async move {
+            let update = move |meta: &mut ConnectionMeta| meta.resume(now_utc);
+            self.update_connection_meta(tenant, &update).await
+        })
+    }
+
+    /// Snoozes `tenant` until `until_utc` (`None` clears the snooze).
+    ///
+    /// # Errors
+    ///
+    /// See [`StateStore::update_connection_meta`].
+    fn snooze_connection<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        until_utc: Option<Timestamp>,
+        now_utc: Timestamp,
+    ) -> BoxFuture<'a, Result<ConnectionMeta, StoreError>> {
+        Box::pin(async move {
+            let update = move |meta: &mut ConnectionMeta| meta.snooze(until_utc, now_utc);
+            self.update_connection_meta(tenant, &update).await
+        })
+    }
+
+    /// Replaces the structured resource scope of `tenant` (`None` clears it).
+    ///
+    /// # Errors
+    ///
+    /// See [`StateStore::update_connection_meta`].
+    fn set_connection_scope<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        scope: Option<&'a Value>,
+        now_utc: Timestamp,
+    ) -> BoxFuture<'a, Result<ConnectionMeta, StoreError>> {
+        Box::pin(async move {
+            let update = move |meta: &mut ConnectionMeta| meta.set_scope(scope.cloned(), now_utc);
+            self.update_connection_meta(tenant, &update).await
+        })
+    }
 }
 
 /// Multi-tenant credential and token store port.
@@ -345,6 +460,20 @@ impl<T: WatchConnector + ?Sized> WatchConnector for Arc<T> {
         secrets: &'a dyn SecretStore,
     ) -> BoxFuture<'a, Result<(), ConnectorError>> {
         (**self).stop_watch(tenant, existing, secrets)
+    }
+}
+
+impl<T: DiscoveryConnector + ?Sized> DiscoveryConnector for Arc<T> {
+    fn manifest(&self) -> &ConnectorManifest {
+        (**self).manifest()
+    }
+
+    fn discover<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        secrets: &'a dyn SecretStore,
+    ) -> BoxFuture<'a, Result<DiscoverySummary, ConnectorError>> {
+        (**self).discover(tenant, secrets)
     }
 }
 
@@ -493,6 +622,49 @@ impl<T: StateStore + ?Sized> StateStore for Arc<T> {
         scope: &'a ScopeId,
     ) -> BoxFuture<'a, Result<Vec<ConnectionMeta>, StoreError>> {
         (**self).list_connections(scope)
+    }
+
+    fn update_connection_meta<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        update: &'a (dyn Fn(&mut ConnectionMeta) + Send + Sync),
+    ) -> BoxFuture<'a, Result<ConnectionMeta, StoreError>> {
+        (**self).update_connection_meta(tenant, update)
+    }
+
+    fn pause_connection<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        paused_by: Option<&'a str>,
+        now_utc: Timestamp,
+    ) -> BoxFuture<'a, Result<ConnectionMeta, StoreError>> {
+        (**self).pause_connection(tenant, paused_by, now_utc)
+    }
+
+    fn resume_connection<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        now_utc: Timestamp,
+    ) -> BoxFuture<'a, Result<ConnectionMeta, StoreError>> {
+        (**self).resume_connection(tenant, now_utc)
+    }
+
+    fn snooze_connection<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        until_utc: Option<Timestamp>,
+        now_utc: Timestamp,
+    ) -> BoxFuture<'a, Result<ConnectionMeta, StoreError>> {
+        (**self).snooze_connection(tenant, until_utc, now_utc)
+    }
+
+    fn set_connection_scope<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        scope: Option<&'a Value>,
+        now_utc: Timestamp,
+    ) -> BoxFuture<'a, Result<ConnectionMeta, StoreError>> {
+        (**self).set_connection_scope(tenant, scope, now_utc)
     }
 }
 

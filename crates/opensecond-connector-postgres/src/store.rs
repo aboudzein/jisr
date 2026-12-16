@@ -154,6 +154,55 @@ impl PostgresStore {
         format!("{}.{table}", self.schema)
     }
 
+    async fn upsert_connection_row(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        meta: &ConnectionMeta,
+    ) -> Result<(), StoreError> {
+        let scope_json = meta
+            .scope
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .json_err()?;
+        let sql = format!(
+            "INSERT INTO {} (
+                scope, connection_id, connector_id, owner_id,
+                account_label, enabled, updated_at_utc, label,
+                paused_at_utc, paused_by, snoozed_until_utc, scope_json
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+             ON CONFLICT (scope, connection_id) DO UPDATE SET
+                connector_id = EXCLUDED.connector_id,
+                owner_id = EXCLUDED.owner_id,
+                account_label = EXCLUDED.account_label,
+                enabled = EXCLUDED.enabled,
+                updated_at_utc = EXCLUDED.updated_at_utc,
+                label = EXCLUDED.label,
+                paused_at_utc = EXCLUDED.paused_at_utc,
+                paused_by = EXCLUDED.paused_by,
+                snoozed_until_utc = EXCLUDED.snoozed_until_utc,
+                scope_json = EXCLUDED.scope_json",
+            self.qualified("connector_connections")
+        );
+        sqlx::query(&sql)
+            .bind(meta.tenant.scope.as_str())
+            .bind(&meta.tenant.connection_id)
+            .bind(&meta.connector_id)
+            .bind(&meta.owner_id)
+            .bind(&meta.account_label)
+            .bind(meta.enabled)
+            .bind(meta.updated_at_utc.unix_secs())
+            .bind(&meta.label)
+            .bind(meta.paused_at_utc.map(Timestamp::unix_secs))
+            .bind(&meta.paused_by)
+            .bind(meta.snoozed_until_utc.map(Timestamp::unix_secs))
+            .bind(scope_json)
+            .execute(conn)
+            .await
+            .map_err(|err| StoreError::Backend(err.to_string()))?;
+        Ok(())
+    }
+
     async fn acquire_fenced_row(
         &self,
         table: &str,
@@ -780,31 +829,12 @@ impl StateStore for PostgresStore {
     ) -> BoxFuture<'a, Result<(), StoreError>> {
         Box::pin(async move {
             meta.validate()?;
-            let sql = format!(
-                "INSERT INTO {} (
-                    scope, connection_id, connector_id, owner_id,
-                    account_label, enabled, updated_at_utc
-                 ) VALUES ($1, $2, $3, $4, $5, $6, $7)
-                 ON CONFLICT (scope, connection_id) DO UPDATE SET
-                    connector_id = EXCLUDED.connector_id,
-                    owner_id = EXCLUDED.owner_id,
-                    account_label = EXCLUDED.account_label,
-                    enabled = EXCLUDED.enabled,
-                    updated_at_utc = EXCLUDED.updated_at_utc",
-                self.qualified("connector_connections")
-            );
-            sqlx::query(&sql)
-                .bind(meta.tenant.scope.as_str())
-                .bind(&meta.tenant.connection_id)
-                .bind(&meta.connector_id)
-                .bind(&meta.owner_id)
-                .bind(&meta.account_label)
-                .bind(meta.enabled)
-                .bind(meta.updated_at_utc.unix_secs())
-                .execute(&self.pool)
+            let mut conn = self
+                .pool
+                .acquire()
                 .await
                 .map_err(|err| StoreError::Backend(err.to_string()))?;
-            Ok(())
+            self.upsert_connection_row(&mut conn, meta).await
         })
     }
 
@@ -815,9 +845,7 @@ impl StateStore for PostgresStore {
         Box::pin(async move {
             tenant.validate()?;
             let sql = format!(
-                "SELECT scope, connection_id, connector_id, owner_id,
-                        account_label, enabled, updated_at_utc
-                 FROM {} WHERE scope = $1 AND connection_id = $2",
+                "SELECT {CONNECTION_COLUMNS} FROM {} WHERE scope = $1 AND connection_id = $2",
                 self.qualified("connector_connections")
             );
             let row = sqlx::query(&sql)
@@ -826,7 +854,7 @@ impl StateStore for PostgresStore {
                 .fetch_optional(&self.pool)
                 .await
                 .map_err(|err| StoreError::Backend(err.to_string()))?;
-            Ok(row.map(|r| decode_connection_row(&r)))
+            row.map(|r| decode_connection_row(&r)).transpose()
         })
     }
 
@@ -836,9 +864,7 @@ impl StateStore for PostgresStore {
     ) -> BoxFuture<'a, Result<Vec<ConnectionMeta>, StoreError>> {
         Box::pin(async move {
             let sql = format!(
-                "SELECT scope, connection_id, connector_id, owner_id,
-                        account_label, enabled, updated_at_utc
-                 FROM {} WHERE scope = $1 ORDER BY connection_id ASC",
+                "SELECT {CONNECTION_COLUMNS} FROM {} WHERE scope = $1 ORDER BY connection_id ASC",
                 self.qualified("connector_connections")
             );
             let rows = sqlx::query(&sql)
@@ -846,7 +872,44 @@ impl StateStore for PostgresStore {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(|err| StoreError::Backend(err.to_string()))?;
-            Ok(rows.iter().map(decode_connection_row).collect())
+            rows.iter().map(decode_connection_row).collect()
+        })
+    }
+
+    fn update_connection_meta<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        update: &'a (dyn Fn(&mut ConnectionMeta) + Send + Sync),
+    ) -> BoxFuture<'a, Result<ConnectionMeta, StoreError>> {
+        Box::pin(async move {
+            tenant.validate()?;
+            let mut tx: Transaction<'_, Postgres> = self
+                .pool
+                .begin()
+                .await
+                .map_err(|err| StoreError::Backend(err.to_string()))?;
+            let sql = format!(
+                "SELECT {CONNECTION_COLUMNS} FROM {} WHERE scope = $1 AND connection_id = $2
+                 FOR UPDATE",
+                self.qualified("connector_connections")
+            );
+            let row = sqlx::query(&sql)
+                .bind(tenant.scope.as_str())
+                .bind(&tenant.connection_id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(|err| StoreError::Backend(err.to_string()))?;
+            let Some(row) = row else {
+                return Err(StoreError::ConnectionNotFound(tenant.clone()));
+            };
+            let mut meta = decode_connection_row(&row)?;
+            update(&mut meta);
+            meta.validate()?;
+            self.upsert_connection_row(&mut tx, &meta).await?;
+            tx.commit()
+                .await
+                .map_err(|err| StoreError::Backend(err.to_string()))?;
+            Ok(meta)
         })
     }
 }
@@ -1173,22 +1236,31 @@ fn decode_health_row(row: &sqlx::postgres::PgRow) -> ConnectionHealth {
     }
 }
 
-fn decode_connection_row(row: &sqlx::postgres::PgRow) -> ConnectionMeta {
+const CONNECTION_COLUMNS: &str = "scope, connection_id, connector_id, owner_id, \
+    account_label, enabled, updated_at_utc, label, \
+    paused_at_utc, paused_by, snoozed_until_utc, scope_json";
+
+fn decode_connection_row(row: &sqlx::postgres::PgRow) -> Result<ConnectionMeta, StoreError> {
     let scope: String = row.get(0);
     let connection_id: String = row.get(1);
-    let connector_id: String = row.get(2);
-    let owner_id: Option<String> = row.get(3);
-    let account_label: Option<String> = row.get(4);
-    let enabled: bool = row.get(5);
-    let updated_at: i64 = row.get(6);
-    ConnectionMeta {
+    let scope_json: Option<String> = row.get(11);
+    let resource_scope = scope_json
+        .map(|raw| serde_json::from_str::<Value>(&raw))
+        .transpose()
+        .json_err()?;
+    Ok(ConnectionMeta {
         tenant: TenantKey::new(scope, connection_id),
-        connector_id,
-        owner_id,
-        account_label,
-        enabled,
-        updated_at_utc: Timestamp::from_unix_secs(updated_at),
-    }
+        connector_id: row.get(2),
+        owner_id: row.get(3),
+        account_label: row.get(4),
+        enabled: row.get(5),
+        updated_at_utc: Timestamp::from_unix_secs(row.get(6)),
+        label: row.get(7),
+        paused_at_utc: row.get::<Option<i64>, _>(8).map(Timestamp::from_unix_secs),
+        paused_by: row.get(9),
+        snoozed_until_utc: row.get::<Option<i64>, _>(10).map(Timestamp::from_unix_secs),
+        scope: resource_scope,
+    })
 }
 
 const fn health_status_to_str(status: HealthStatus) -> &'static str {

@@ -14,6 +14,14 @@ pub enum CoreError {
     /// A required identifier or text field was empty or whitespace-only.
     #[error("required field `{0}` must not be empty")]
     EmptyField(&'static str),
+    /// A field held a value that violates a documented invariant.
+    #[error("invalid field `{field}`: {reason}")]
+    InvalidField {
+        /// Dotted field path (for example `"manifest.action_groups"`).
+        field: &'static str,
+        /// Static explanation of the violated invariant.
+        reason: &'static str,
+    },
 }
 
 /// Failure reported by an [`IngestConnector`](crate::IngestConnector) or
@@ -86,6 +94,9 @@ pub enum StoreError {
     /// Failed to serialize or deserialize persisted state.
     #[error("state store serialization error: {0}")]
     Serialization(String),
+    /// No [`ConnectionMeta`](crate::ConnectionMeta) is registered for the tenant.
+    #[error("no connection registered for `{0}`")]
+    ConnectionNotFound(TenantKey),
     /// Input record failed pure domain validation before persistence.
     #[error(transparent)]
     Validation(#[from] CoreError),

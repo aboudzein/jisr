@@ -392,7 +392,7 @@ struct RestartFixtures {
 
 async fn phase_1_crash_before_cursor(db_path: &std::path::Path, fx: &RestartFixtures) {
     let store = Arc::new(SqliteStore::open(db_path).expect("open file sqlite"));
-    assert_eq!(store.schema_version().expect("schema version"), 2);
+    assert_eq!(store.schema_version().expect("schema version"), 3);
     assert_eq!(store.journal_mode().expect("journal mode"), "wal");
     assert!(store.foreign_keys_enabled().expect("foreign keys"));
 
@@ -485,7 +485,7 @@ async fn file_backed_wal_restart_crash_recovery_and_scope_queries() {
     phase_1_crash_before_cursor(&db_path, &fx).await;
 
     let reopened = Arc::new(SqliteStore::open(&db_path).expect("reopen file sqlite"));
-    assert_eq!(reopened.schema_version().expect("version still 2"), 2);
+    assert_eq!(reopened.schema_version().expect("version still 3"), 3);
     assert_eq!(reopened.journal_mode().expect("still wal"), "wal");
 
     let secrets = Arc::new(InMemorySecretStore::new());
@@ -550,7 +550,7 @@ async fn file_backed_wal_restart_crash_recovery_and_scope_queries() {
 #[tokio::test]
 async fn sqlite_v2_watches_fenced_cursors_receipts_and_connections() {
     let store = SqliteStore::open_in_memory().expect("open sqlite");
-    assert_eq!(store.schema_version().expect("v2"), 2);
+    assert_eq!(store.schema_version().expect("v3"), 3);
 
     let t0 = Timestamp::from_ymdhms(2026, 12, 6, 19, 0, 0);
     let tenant = TenantKey::new("org_northwind", "gmail-u1");

@@ -6,10 +6,10 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use opensecond_connector_core::{
-    ActionConnector, ActionRequest, ConnectionHealth, ConnectorError, ConnectorManifest, CoreError,
-    Cursor, EventSink, ExternalIdentity, HealthStatus, IngestConnector, Lease, PushHint,
-    SecretStore, SignalEvent, SinkError, StateStore, StoreError, SyncBatch, TenantKey, Timestamp,
-    WatchConnector, WatchState,
+    ActionConnector, ActionRequest, ConnectionHealth, ConnectionMeta, ConnectorError,
+    ConnectorManifest, CoreError, Cursor, EventSink, ExternalIdentity, HealthStatus,
+    IngestConnector, Lease, PushHint, SecretStore, SignalEvent, SinkError, StateStore, StoreError,
+    SyncBatch, TenantKey, Timestamp, WatchConnector, WatchState,
 };
 use thiserror::Error;
 use tokio::sync::{mpsc, watch};
@@ -99,6 +99,12 @@ pub enum SyncOutcome {
     LeaseBusy,
     /// Connection binding is disabled (`enabled = false`).
     Disabled,
+    /// Connection is paused or snoozed in its persisted [`ConnectionMeta`]; nothing was
+    /// pulled and health was left untouched (a pause is never counted as a failure).
+    Paused {
+        /// When background sync resumes on its own (`None` while paused indefinitely).
+        resume_at_utc: Option<Timestamp>,
+    },
     /// Connection is `Down` or still inside its scheduled `Retry-After` / backoff window.
     Deferred {
         /// Current persisted health snapshot explaining the deferral.
@@ -324,6 +330,79 @@ where
         Ok(())
     }
 
+    /// Pauses background sync for `tenant` until [`resume_connection`](Self::resume_connection).
+    ///
+    /// The pause is persisted in the [`StateStore`]'s [`ConnectionMeta`] so every worker
+    /// replica honors it. A metadata row is created from the binding if none exists yet.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RuntimeError::UnknownConnection`] if `tenant` is not bound or
+    /// [`RuntimeError::Store`] if persistence fails.
+    pub async fn pause_connection(
+        &self,
+        tenant: &TenantKey,
+        paused_by: Option<&str>,
+    ) -> Result<ConnectionMeta, RuntimeError> {
+        self.ensure_connection_meta(tenant).await?;
+        Ok(self
+            .state
+            .pause_connection(tenant, paused_by, self.clock.now())
+            .await?)
+    }
+
+    /// Resumes a paused or snoozed connection.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RuntimeError::UnknownConnection`] if `tenant` is not bound or
+    /// [`RuntimeError::Store`] if persistence fails.
+    pub async fn resume_connection(
+        &self,
+        tenant: &TenantKey,
+    ) -> Result<ConnectionMeta, RuntimeError> {
+        self.ensure_connection_meta(tenant).await?;
+        Ok(self
+            .state
+            .resume_connection(tenant, self.clock.now())
+            .await?)
+    }
+
+    /// Snoozes background sync for `tenant` for `duration_secs` from now.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RuntimeError::UnknownConnection`] if `tenant` is not bound or
+    /// [`RuntimeError::Store`] if persistence fails.
+    pub async fn snooze_connection(
+        &self,
+        tenant: &TenantKey,
+        duration_secs: u64,
+    ) -> Result<ConnectionMeta, RuntimeError> {
+        self.ensure_connection_meta(tenant).await?;
+        let now = self.clock.now();
+        let until = now.plus_secs(i64::try_from(duration_secs).unwrap_or(i64::MAX));
+        Ok(self
+            .state
+            .snooze_connection(tenant, Some(until), now)
+            .await?)
+    }
+
+    async fn ensure_connection_meta(&self, tenant: &TenantKey) -> Result<(), RuntimeError> {
+        let binding = self.lookup_binding(tenant)?;
+        if self.state.get_connection_meta(tenant).await?.is_none() {
+            let mut meta = ConnectionMeta::new(
+                binding.tenant.clone(),
+                binding.connector_id.clone(),
+                self.clock.now(),
+            )
+            .with_enabled(binding.enabled);
+            meta.owner_id = binding.owner_id;
+            self.state.put_connection_meta(&meta).await?;
+        }
+        Ok(())
+    }
+
     /// Returns the manifests of all registered connectors in deterministic ID order.
     pub fn registered_manifests(&self) -> Vec<&ConnectorManifest> {
         self.connectors
@@ -354,6 +433,17 @@ where
         }
 
         let now = self.clock.now();
+        if let Some(meta) = self.state.get_connection_meta(tenant).await?
+            && meta.is_sync_suspended_at(now)
+        {
+            let resume_at_utc = if meta.is_paused() {
+                None
+            } else {
+                meta.snoozed_until_utc
+            };
+            return Ok(SyncOutcome::Paused { resume_at_utc });
+        }
+
         let prev_health = self.state.get_health(tenant).await?.unwrap_or_default();
         if should_defer(&prev_health, now) {
             return Ok(SyncOutcome::Deferred {
@@ -882,7 +972,16 @@ where
                     entry.next_poll_at = now.plus_secs(delta);
                 }
             }
-            SyncOutcome::LeaseBusy | SyncOutcome::Disabled => {
+            SyncOutcome::Paused {
+                resume_at_utc: Some(resume_at),
+            } => {
+                entry.next_poll_at = *resume_at;
+            }
+            SyncOutcome::LeaseBusy
+            | SyncOutcome::Disabled
+            | SyncOutcome::Paused {
+                resume_at_utc: None,
+            } => {
                 let delta = i64::try_from(self.config.poll_interval_secs).unwrap_or(i64::MAX);
                 entry.next_poll_at = now.plus_secs(delta);
             }

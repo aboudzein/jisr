@@ -1,6 +1,6 @@
 [package]
 name = "opensecond-connector-oauth"
-description = "Multi-tenant OAuth2 PKCE, lock-fenced token refresh, narrowed picker tokens, and envelope cipher primitives for OpenSecond Connectors."
+description = "Multi-tenant OAuth2 PKCE, lock-fenced token refresh, narrowed picker tokens, envelope cipher primitives, MCP authorization discovery (RFC 9728/8414), and Dynamic Client Registration (RFC 7591) for OpenSecond Connectors."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,7 +20,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["net"] }
 url.workspace = true
 zeroize.workspace = true
 

@@ -372,6 +372,25 @@ impl StateStore for InMemoryStateStore {
             .collect();
         Box::pin(std::future::ready(Ok(list)))
     }
+
+    fn update_connection_meta<'a>(
+        &'a self,
+        tenant: &'a TenantKey,
+        update: &'a (dyn Fn(&mut ConnectionMeta) + Send + Sync),
+    ) -> BoxFuture<'a, Result<ConnectionMeta, StoreError>> {
+        let res = tenant.validate().map_err(StoreError::from).and_then(|()| {
+            let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(current) = guard.connections.get(tenant) else {
+                return Err(StoreError::ConnectionNotFound(tenant.clone()));
+            };
+            let mut next = current.clone();
+            update(&mut next);
+            next.validate()?;
+            guard.connections.insert(tenant.clone(), next.clone());
+            Ok(next)
+        });
+        Box::pin(std::future::ready(res))
+    }
 }
 
 /// Thread-safe in-memory [`SecretStore`] keyed by `(TenantKey, key)`.

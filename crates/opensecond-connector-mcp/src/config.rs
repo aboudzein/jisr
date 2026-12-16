@@ -1,9 +1,11 @@
 //! Configuration and declarative manifest for `opensecond-connector-mcp`.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use opensecond_connector_core::{AuthFlow, Capabilities, ConnectorManifest, TenantKey};
 
+use crate::classify::McpToolKind;
 use crate::error::McpError;
 
 /// Canonical connector manifest identifier for `opensecond-connector-mcp`.
@@ -30,6 +32,70 @@ pub const DEFAULT_MAX_RESPONSE_BYTES: usize = 1_048_576;
 /// Default [`opensecond_connector_core::SecretStore`] key used when `require_auth` is `true`.
 pub const DEFAULT_TOKEN_SECRET_KEY: &str = "oauth_access_token";
 
+/// Default maximum bytes of a local `stdio` server's `stderr` kept for diagnostics (`64 KiB`).
+pub const DEFAULT_MAX_STDERR_BYTES: usize = 65_536;
+
+/// Parent environment variables passed through to local `stdio` servers.
+///
+/// Everything else in the host process environment is withheld so credentials meant
+/// for the host never leak into third-party server processes; pass what a server
+/// needs explicitly through [`McpTransport::Stdio`]'s `env`.
+pub const STDIO_ENV_PASSTHROUGH: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LC_ALL",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SYSTEMROOT",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "USERPROFILE",
+];
+
+/// How [`crate::McpConnector`] reaches an `MCP` server.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum McpTransport {
+    /// Remote Streamable-`HTTP` (`JSON` or `SSE` responses) at [`McpServerConfig::endpoint_url`].
+    #[default]
+    StreamableHttp,
+    /// Local child process speaking newline-delimited `JSON-RPC` over `stdin`/`stdout`.
+    Stdio {
+        /// Executable to spawn (resolved via `PATH` when not absolute).
+        command: String,
+        /// Command-line arguments.
+        args: Vec<String>,
+        /// Extra environment variables (added to [`STDIO_ENV_PASSTHROUGH`]).
+        env: BTreeMap<String, String>,
+        /// Optional working directory.
+        cwd: Option<PathBuf>,
+    },
+}
+
+impl McpTransport {
+    /// Creates a [`McpTransport::Stdio`] for `command` with `args`, no extra env, and no `cwd`.
+    pub fn stdio<I, S>(command: impl Into<String>, args: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        Self::Stdio {
+            command: command.into(),
+            args: args.into_iter().map(Into::into).collect(),
+            env: BTreeMap::new(),
+            cwd: None,
+        }
+    }
+
+    /// Returns `true` for [`McpTransport::Stdio`].
+    pub const fn is_stdio(&self) -> bool {
+        matches!(self, Self::Stdio { .. })
+    }
+}
+
 /// Returns the declarative onboarding manifest for remote `MCP` servers.
 pub fn mcp_manifest() -> ConnectorManifest {
     ConnectorManifest::new(
@@ -47,12 +113,18 @@ pub fn mcp_manifest() -> ConnectorManifest {
         "Discover OAuth metadata or bearer credentials for the MCP endpoint",
         "Complete initialize handshake and cache discovered tool schemas",
     ])
+    .with_category("tools")
+    .with_action_group(McpToolKind::Read.action_group_spec())
+    .with_action_group(McpToolKind::Change.action_group_spec())
+    .with_action_group(McpToolKind::Delete.action_group_spec())
 }
 
-/// Per-tenant remote `MCP` server endpoint and safety configuration.
+/// Per-tenant `MCP` server endpoint and safety configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpServerConfig {
-    /// Streamable-`HTTP` `JSON-RPC` endpoint `URL`.
+    /// Transport used to reach the server (Streamable-`HTTP` by default).
+    pub transport: McpTransport,
+    /// Streamable-`HTTP` `JSON-RPC` endpoint `URL` (unused for [`McpTransport::Stdio`]).
     pub endpoint_url: String,
     /// Client application name sent in `initialize.params.clientInfo.name`.
     pub client_name: String,
@@ -69,13 +141,17 @@ pub struct McpServerConfig {
     /// Logical key in [`opensecond_connector_core::SecretStore`] holding the bearer token when authenticated.
     pub token_secret_key: String,
     /// When `false`, requests proceed unauthenticated if `token_secret_key` is absent.
+    /// Ignored for [`McpTransport::Stdio`] (local servers get credentials through `env`).
     pub require_auth: bool,
+    /// Maximum `stderr` bytes kept from a local `stdio` server for diagnostics.
+    pub max_stderr_bytes: usize,
 }
 
 impl McpServerConfig {
     /// Creates an [`McpServerConfig`] pointing at `endpoint_url` with production limits.
     pub fn new(endpoint_url: impl Into<String>) -> Self {
         Self {
+            transport: McpTransport::StreamableHttp,
             endpoint_url: endpoint_url.into(),
             client_name: DEFAULT_CLIENT_NAME.to_owned(),
             client_version: DEFAULT_CLIENT_VERSION.to_owned(),
@@ -85,7 +161,24 @@ impl McpServerConfig {
             max_response_bytes: DEFAULT_MAX_RESPONSE_BYTES,
             token_secret_key: DEFAULT_TOKEN_SECRET_KEY.to_owned(),
             require_auth: true,
+            max_stderr_bytes: DEFAULT_MAX_STDERR_BYTES,
         }
+    }
+
+    /// Creates a configuration for a local `stdio` server (`require_auth = false`).
+    pub fn stdio(transport: McpTransport) -> Self {
+        Self {
+            transport,
+            require_auth: false,
+            ..Self::new("")
+        }
+    }
+
+    /// Caps the `stderr` bytes kept from a local `stdio` server.
+    #[must_use]
+    pub const fn with_max_stderr_bytes(mut self, max_bytes: usize) -> Self {
+        self.max_stderr_bytes = max_bytes;
+        self
     }
 
     /// Sets the `clientInfo` advertised in `initialize`.
@@ -141,13 +234,37 @@ impl McpServerConfig {
     ///
     /// # Errors
     ///
-    /// Returns [`McpError::InvalidConfig`] if `endpoint_url`, timeouts, `max_response_bytes`,
-    /// or `token_secret_key` are invalid.
+    /// Returns [`McpError::InvalidConfig`] if `endpoint_url` (`HTTP`), `command`/`env` (`stdio`),
+    /// timeouts, byte caps, or `token_secret_key` are invalid.
     pub fn validate(&self) -> Result<(), McpError> {
-        if self.endpoint_url.trim().is_empty() {
-            return Err(McpError::InvalidConfig(
-                "endpoint_url must not be empty".to_owned(),
-            ));
+        match &self.transport {
+            McpTransport::StreamableHttp => {
+                if self.endpoint_url.trim().is_empty() {
+                    return Err(McpError::InvalidConfig(
+                        "endpoint_url must not be empty".to_owned(),
+                    ));
+                }
+            }
+            McpTransport::Stdio { command, env, .. } => {
+                if command.trim().is_empty() {
+                    return Err(McpError::InvalidConfig(
+                        "stdio command must not be empty".to_owned(),
+                    ));
+                }
+                if env
+                    .keys()
+                    .any(|k| k.is_empty() || k.contains('=') || k.contains('\0'))
+                {
+                    return Err(McpError::InvalidConfig(
+                        "stdio env keys must be non-empty and contain no '=' or NUL".to_owned(),
+                    ));
+                }
+                if self.max_stderr_bytes == 0 {
+                    return Err(McpError::InvalidConfig(
+                        "max_stderr_bytes must be greater than zero".to_owned(),
+                    ));
+                }
+            }
         }
         if self.request_timeout_secs == 0 || self.control_timeout_secs == 0 {
             return Err(McpError::InvalidConfig(
@@ -159,7 +276,10 @@ impl McpServerConfig {
                 "max_response_bytes must be greater than zero".to_owned(),
             ));
         }
-        if self.require_auth && self.token_secret_key.trim().is_empty() {
+        if self.require_auth
+            && !self.transport.is_stdio()
+            && self.token_secret_key.trim().is_empty()
+        {
             return Err(McpError::InvalidConfig(
                 "token_secret_key must not be empty when require_auth is true".to_owned(),
             ));

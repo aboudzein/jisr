@@ -214,7 +214,7 @@ async fn run_live_suite(
     db_url: &str,
     store: &Arc<PostgresStore>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    assert_eq!(store.schema_version().await?, 1);
+    assert_eq!(store.schema_version().await?, 2);
 
     let second_conn = PostgresStore::connect(
         db_url,
@@ -223,7 +223,7 @@ async fn run_live_suite(
             .with_create_schema_if_missing(false),
     )
     .await?;
-    assert_eq!(second_conn.schema_version().await?, 1);
+    assert_eq!(second_conn.schema_version().await?, 2);
 
     let t0 = Timestamp::from_ymdhms(2026, 12, 10, 14, 0, 0);
     let tenant_a = TenantKey::new("org_northwind", "gmail-a");
@@ -369,6 +369,28 @@ async fn assert_leases_and_lifecycle(
         Some(meta.clone())
     );
     assert_eq!(store.list_connections(&tenant_a.scope).await?, vec![meta]);
+
+    // Lifecycle: pause, snooze, scope, resume (row-locked read-modify-write).
+    store
+        .pause_connection(tenant_a, Some("u-1"), t0.plus_secs(1))
+        .await?;
+    store
+        .snooze_connection(tenant_a, Some(t0.plus_secs(900)), t0.plus_secs(2))
+        .await?;
+    let scope = json!({ "labels": ["INBOX"] });
+    let updated = store
+        .set_connection_scope(tenant_a, Some(&scope), t0.plus_secs(3))
+        .await?;
+    assert!(updated.is_paused());
+    assert_eq!(store.get_connection_meta(tenant_a).await?, Some(updated));
+    let resumed = store.resume_connection(tenant_a, t0.plus_secs(4)).await?;
+    assert!(!resumed.is_sync_suspended_at(t0.plus_secs(4)));
+    assert_eq!(resumed.scope, Some(scope));
+    let missing = TenantKey::new("org_missing", "none");
+    assert!(matches!(
+        store.pause_connection(&missing, None, t0).await,
+        Err(StoreError::ConnectionNotFound(_))
+    ));
     Ok(())
 }
 

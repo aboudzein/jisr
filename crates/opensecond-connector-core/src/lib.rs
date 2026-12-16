@@ -26,8 +26,11 @@
 //! 6. [`sync`] (`src/sync.rs`) — [`Cursor`], [`SyncBatch`], [`PushHint`],
 //!    [`Lease`], [`ConnectionHealth`], [`RetryDirective`], [`ActionRequest`],
 //!    and [`ActionReceipt`].
-//! 7. [`traits`] (`src/traits.rs`) — Hexagonal ports [`IngestConnector`],
-//!    [`ActionConnector`], [`StateStore`], [`SecretStore`], and [`EventSink`].
+//! 7. [`discovery`] (`src/discovery.rs`) — Read-only post-connect
+//!    [`DiscoverySummary`] and [`DiscoveredResource`].
+//! 8. [`traits`] (`src/traits.rs`) — Hexagonal ports [`IngestConnector`],
+//!    [`ActionConnector`], [`DiscoveryConnector`], [`StateStore`], [`SecretStore`],
+//!    and [`EventSink`].
 //!
 //! ---
 //!
@@ -69,6 +72,7 @@
 //! # Ok::<(), opensecond_connector_core::CoreError>(())
 //! ```
 
+pub mod discovery;
 pub mod error;
 pub mod manifest;
 pub mod signal;
@@ -77,8 +81,11 @@ pub mod tenant;
 pub mod time;
 pub mod traits;
 
+pub use discovery::{DiscoveredResource, DiscoverySummary};
 pub use error::{ConnectorError, CoreError, SecretError, SinkError, StoreError};
-pub use manifest::{AuthFlow, Capabilities, ConnectorManifest};
+pub use manifest::{
+    ActionGroupSpec, ActionPolicyDefault, AuthFlow, Capabilities, ConnectorManifest,
+};
 pub use signal::{AttachmentRef, ExternalIdentity, SignalEvent, SignalKind};
 pub use sync::{
     ActionAttachment, ActionReceipt, ActionRequest, ConnectionHealth, ConnectionMeta, Cursor,
@@ -87,6 +94,6 @@ pub use sync::{
 pub use tenant::{ScopeId, TenantKey};
 pub use time::{SECONDS_PER_DAY, Timestamp};
 pub use traits::{
-    ActionConnector, AttachmentResolver, BoxFuture, EventSink, IngestConnector, SecretStore,
-    StateStore, WatchConnector,
+    ActionConnector, AttachmentResolver, BoxFuture, DiscoveryConnector, EventSink, IngestConnector,
+    SecretStore, StateStore, WatchConnector,
 };

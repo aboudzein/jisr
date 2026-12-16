@@ -11,10 +11,11 @@ Read the crate in this exact order to understand every contract from first princ
 | 1 | [`src/time.rs`](src/time.rs) | Dependency-free UTC `Timestamp` with civil calendar conversions and ISO-8601 formatting |
 | 2 | [`src/tenant.rs`](src/tenant.rs) | Day-one multi-tenant isolation via `ScopeId` (`"owner"`, `"org_..."`) and `TenantKey` |
 | 3 | [`src/error.rs`](src/error.rs) | Typed `ConnectorError` with `RetryDirective`, `StoreError`, `SecretError`, and `SinkError` |
-| 4 | [`src/manifest.rs`](src/manifest.rs) | Declarative 1-step `ConnectorManifest`, `AuthFlow`, and `Capabilities` |
+| 4 | [`src/manifest.rs`](src/manifest.rs) | Declarative 1-step `ConnectorManifest`, `AuthFlow`, `Capabilities`, and catalog metadata (`category`, `ActionGroupSpec` with `ActionPolicyDefault`, `starter_prompts`) |
 | 5 | [`src/signal.rs`](src/signal.rs) | Canonical `SignalEvent`, `SignalKind`, `ExternalIdentity`, and `AttachmentRef` |
-| 6 | [`src/sync.rs`](src/sync.rs) | `Cursor`, `SyncBatch`, `PushHint`, `Lease`, `ConnectionHealth`, `ActionRequest`, `ActionReceipt` |
-| 7 | [`src/traits.rs`](src/traits.rs) | Boxed-future ports: `IngestConnector`, `ActionConnector`, `StateStore`, `SecretStore`, `EventSink` |
+| 6 | [`src/sync.rs`](src/sync.rs) | `Cursor`, `SyncBatch`, `PushHint`, `Lease`, `ConnectionHealth`, `ActionRequest`, `ActionReceipt`, and `ConnectionMeta` lifecycle (label, pause, snooze, resource scope) |
+| 7 | [`src/discovery.rs`](src/discovery.rs) | Read-only post-connect `DiscoverySummary` (summary line, per-kind counts, sample `DiscoveredResource`s) |
+| 8 | [`src/traits.rs`](src/traits.rs) | Boxed-future ports: `IngestConnector`, `ActionConnector`, `DiscoveryConnector`, `StateStore` (incl. `pause_connection` / `resume_connection` / `snooze_connection` / `set_connection_scope`), `SecretStore`, `EventSink` |
 | — | [`docs/CONCEPTS.md`](docs/CONCEPTS.md) | First principles: Push vs Pull vs Hybrid Push-Hint + Cursor-Pull, dedupe, fencing leases, OpenSecond Cognition mapping |
 | — | [`docs/ADR-001-connector-contracts.md`](docs/ADR-001-connector-contracts.md) | Architectural trade-offs: zero-I/O boundary, boxed futures without proc-macro crates, UTC integer timestamps |
 

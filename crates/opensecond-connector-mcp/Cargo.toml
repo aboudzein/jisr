@@ -1,6 +1,6 @@
 [package]
 name = "opensecond-connector-mcp"
-description = "Streamable-HTTP Model Context Protocol (MCP) connector for OpenSecond Connectors supporting session lifecycle, tool-list hash caching, SSE/JSON parsing, byte-cap enforcement, and ActionConnector execution."
+description = "Model Context Protocol (MCP) connector for OpenSecond Connectors: Streamable-HTTP and local stdio transports, server identity capture, read/change/delete tool grouping, tool-list hash caching, byte caps, and ActionConnector execution."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,7 +17,7 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-util", "process"] }
 
 [dev-dependencies]
 opensecond-connector-runtime = { path = "../opensecond-connector-runtime" }

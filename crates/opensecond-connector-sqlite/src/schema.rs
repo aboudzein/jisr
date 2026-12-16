@@ -111,9 +111,18 @@ CREATE INDEX IF NOT EXISTS idx_connector_connections_scope_owner
     ON connector_connections (scope, owner_id);
 ";
 
+const MIGRATION_V3_SQL: &str = r"
+ALTER TABLE connector_connections ADD COLUMN label TEXT;
+ALTER TABLE connector_connections ADD COLUMN paused_at_utc INTEGER;
+ALTER TABLE connector_connections ADD COLUMN paused_by TEXT;
+ALTER TABLE connector_connections ADD COLUMN snoozed_until_utc INTEGER;
+ALTER TABLE connector_connections ADD COLUMN scope_json TEXT;
+";
+
 const MIGRATIONS: &[(i64, &str, &str)] = &[
     (1, "initial_connector_schema", MIGRATION_V1_SQL),
     (2, "watches_actions_and_connections", MIGRATION_V2_SQL),
+    (3, "connection_lifecycle_and_scope", MIGRATION_V3_SQL),
 ];
 
 pub(crate) fn configure_connection(conn: &Connection) -> Result<(), StoreError> {

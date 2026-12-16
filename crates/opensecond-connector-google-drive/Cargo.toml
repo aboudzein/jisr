@@ -1,0 +1,31 @@
+[package]
+name = "opensecond-connector-google-drive"
+description = "Inbound/outbound Google Drive v3 connector for OpenSecond Connectors supporting Changes API cursors, folder scopes, file read/export, and document create/update/share actions."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+httpdate.workspace = true
+opensecond-connector-core = { path = "../opensecond-connector-core" }
+opensecond-connector-oauth = { path = "../opensecond-connector-oauth" }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+opensecond-connector-runtime = { path = "../opensecond-connector-runtime" }
+tokio.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

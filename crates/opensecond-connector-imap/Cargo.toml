@@ -1,0 +1,31 @@
+[package]
+name = "opensecond-connector-imap"
+description = "App-password IMAP/SMTP email connector for OpenSecond Connectors with provider presets (Gmail, iCloud Mail, Fastmail, custom hosts), UIDVALIDITY-aware incremental sync, drafts, and sending over TLS."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+httpdate.workspace = true
+mail-parser.workspace = true
+opensecond-connector-core = { path = "../opensecond-connector-core" }
+rustls-platform-verifier.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "net"] }
+tokio-rustls.workspace = true
+
+[dev-dependencies]
+opensecond-connector-runtime = { path = "../opensecond-connector-runtime" }
+tokio.workspace = true
+
+[lints]
+workspace = true

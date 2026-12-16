@@ -23,6 +23,8 @@ Read the visual explainer, 6-component architecture deep-dive, and glossary on t
 | [`opensecond-connector-google-calendar`](crates/opensecond-connector-google-calendar) | **Live** | Google Calendar `syncToken` incremental connector with 410 resync recovery and event create/update/cancel actions | — |
 | [`opensecond-connector-outlook`](crates/opensecond-connector-outlook) | **Live** | Microsoft Graph Mail/Calendar delta connector with subscription `clientState` validation, upload sessions, and idempotent draft/send | — |
 | [`opensecond-connector-slack`](crates/opensecond-connector-slack) | **Live** | Slack Events API HMAC-SHA256 webhook verification, Conversations history/replies backfill, and `chat.postMessage` actions | — |
+| [`opensecond-connector-google-drive`](crates/opensecond-connector-google-drive) | **Live** | Google Drive Changes API connector with folder scopes, page-token reset, read/export, idempotent doc create/update, share and trash actions, and folder discovery | — |
+| [`opensecond-connector-imap`](crates/opensecond-connector-imap) | **Live** | App-password IMAP/SMTP email (Gmail, iCloud Mail, Fastmail, custom hosts) with `UIDVALIDITY`-aware folder cursors, TLS-only transport, idempotent drafts, and send | — |
 | [`opensecond-connector-mcp`](crates/opensecond-connector-mcp) | **Live** | Streamable HTTP MCP client connector with `Mcp-Session-Id` handshake, auto-reinit, schema-cached `tools/list`, SSE parsing, and `tools/call` | — |
 | `connectors-whatsapp` | Planned | WhatsApp bridge connector with `QrCode` pairing and media attachment references | — |
 | `connectors-macos` | Planned | Local macOS bridge (Mail, Messages, Calendar, Notes) using `LocalPermission` onboarding | — |
